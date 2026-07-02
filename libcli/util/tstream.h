@@ -20,6 +20,24 @@
 #ifndef _LIBCLI_UTIL_TSTREAM_H_
 #define _LIBCLI_UTIL_TSTREAM_H_
 
+/*
+ * Maximum PDU size for protocols using tstream_full_request_u16
+ * (2-byte length header). The u16 framing inherently caps at this value.
+ */
+#define TSTREAM_MAX_U16_PDU_SIZE (2 + UINT16_MAX)
+
+/*
+ * The hard upper limit for the max_pdu_size of
+ * tstream_read_pdu_blob_send(), larger values are a
+ * programming error and cause a panic.
+ *
+ * talloc refuses sizes >= MAX_TALLOC_SIZE (256MB). Before talloc
+ * 2.6.0 talloc_realloc() took an 'unsigned' count, a larger size_t
+ * was truncated and the following read wrote behind the end of the
+ * buffer.
+ */
+#define TSTREAM_HARD_MAX_PDU_SIZE (256 * 1024 * 1024 - 1)
+
 /**
  * @brief The function which will report the size of the full pdu.
  *
@@ -57,6 +75,11 @@ typedef NTSTATUS tstream_read_pdu_blob_full_fn_t(struct tstream_context *stream,
  * @param[in] initial_read_size	The initial byte count that is needed to workout
  *				the full pdu size.
  *
+ * @param[in] max_pdu_size	The maximum allowed PDU size. A PDU larger than
+ *				this will cause NT_STATUS_INVALID_BUFFER_SIZE.
+ *				Supply a protocol-specific value, it must
+ *				not be larger than TSTREAM_HARD_MAX_PDU_SIZE.
+ *
  * @param[in] full_fn		The callback function that will report the size
  *				of the full pdu.
  *
@@ -73,6 +96,7 @@ struct tevent_req *tstream_read_pdu_blob_send(TALLOC_CTX *mem_ctx,
 				struct tevent_context *ev,
 				struct tstream_context *stream,
 				size_t initial_read_size,
+				size_t max_pdu_size,
 				tstream_read_pdu_blob_full_fn_t *full_fn,
 				void *full_private);
 /**

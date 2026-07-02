@@ -522,6 +522,7 @@ static bool ldapsrv_call_read_next(struct ldapsrv_connection *conn)
 					    conn->connection->event.ctx,
 					    conn->sockets.active,
 					    7, /* initial_read_size */
+					    LDAP_MAX_PDU_SIZE,
 					    ldapsrv_packet_check,
 					    conn);
 	if (subreq == NULL) {
