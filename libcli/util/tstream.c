@@ -34,6 +34,7 @@ struct tstream_read_pdu_blob_state {
 		void *full_private;
 	} caller;
 
+	size_t max_pdu_size;
 	DATA_BLOB pdu_blob;
 	struct iovec tmp_vector;
 };
@@ -44,6 +45,7 @@ struct tevent_req *tstream_read_pdu_blob_send(TALLOC_CTX *mem_ctx,
 				struct tevent_context *ev,
 				struct tstream_context *stream,
 				size_t initial_read_size,
+				size_t max_pdu_size,
 				tstream_read_pdu_blob_full_fn_t *full_fn,
 				void *full_private)
 {
@@ -68,10 +70,29 @@ struct tevent_req *tstream_read_pdu_blob_send(TALLOC_CTX *mem_ctx,
 		return tevent_req_post(req, ev);
 	}
 
+	/*
+	 * Never allow more than talloc can allocate,
+	 * see TSTREAM_HARD_MAX_PDU_SIZE.
+	 */
+	if (max_pdu_size > TSTREAM_HARD_MAX_PDU_SIZE) {
+		DBG_ERR("max_pdu_size[%zu] > "
+			"TSTREAM_HARD_MAX_PDU_SIZE[%zu]\n",
+			max_pdu_size,
+			(size_t)TSTREAM_HARD_MAX_PDU_SIZE);
+		smb_panic(__location__ ": max_pdu_size too large");
+	}
+	if (initial_read_size > max_pdu_size) {
+		DBG_ERR("initial_read_size[%zu] > max_pdu_size[%zu]\n",
+			initial_read_size,
+			max_pdu_size);
+		smb_panic(__location__ ": initial_read_size too large");
+	}
+
 	buf = talloc_array(state, uint8_t, initial_read_size);
 	if (tevent_req_nomem(buf, req)) {
 		return tevent_req_post(req, ev);
 	}
+	state->max_pdu_size = max_pdu_size;
 	state->pdu_blob.data = buf;
 	state->pdu_blob.length = initial_read_size;
 
@@ -130,11 +151,17 @@ static void tstream_read_pdu_blob_done(struct tevent_req *subreq)
 		return;
 	}
 
-	if (new_buf_size <= old_buf_size) {
+	if (new_buf_size <= old_buf_size ||
+	    new_buf_size > state->max_pdu_size) {
 		tevent_req_nterror(req, NT_STATUS_INVALID_BUFFER_SIZE);
 		return;
 	}
 
+	/*
+	 * state->max_pdu_size is not larger than
+	 * TSTREAM_HARD_MAX_PDU_SIZE, so new_buf_size
+	 * is below the limit of talloc.
+	 */
 	buf = talloc_realloc(state, state->pdu_blob.data, uint8_t, new_buf_size);
 	if (tevent_req_nomem(buf, req)) {
 		return;

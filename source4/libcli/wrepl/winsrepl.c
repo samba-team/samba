@@ -30,6 +30,13 @@
 #include "lib/socket/netif.h"
 #include "param/param.h"
 #include "lib/util/tevent_ntstatus.h"
+
+/*
+ * A SEND_REPLY carries all records of an owner in the requested
+ * version range in one PDU (no paging), so we need more than the
+ * 1MB the server allows for requests.
+ */
+#define WREPL_CLIENT_MAX_PDU_SIZE (16 * 1024 * 1024)
 #include "lib/tsocket/tsocket.h"
 #include "libcli/util/tstream.h"
 
@@ -476,6 +483,7 @@ static void wrepl_request_writev_done(struct tevent_req *subreq)
 					    state->caller.ev,
 					    state->caller.wrepl_socket->stream,
 					    4, /* initial_read_size */
+					    WREPL_CLIENT_MAX_PDU_SIZE,
 					    tstream_full_request_u32,
 					    NULL);
 	if (tevent_req_nomem(subreq, req)) {

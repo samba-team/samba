@@ -452,6 +452,7 @@ static void dns_tcp_call_loop(struct tevent_req *subreq)
 					    dns_conn->conn->event.ctx,
 					    dns_conn->tstream,
 					    2, /* initial_read_size */
+					    TSTREAM_MAX_U16_PDU_SIZE,
 					    tstream_full_request_u16,
 					    dns_conn);
 	if (subreq == NULL) {
@@ -578,6 +579,7 @@ static void dns_tcp_accept(struct stream_connection *conn)
 					    dns_conn->conn->event.ctx,
 					    dns_conn->tstream,
 					    2, /* initial_read_size */
+					    TSTREAM_MAX_U16_PDU_SIZE,
 					    tstream_full_request_u16,
 					    dns_conn);
 	if (subreq == NULL) {

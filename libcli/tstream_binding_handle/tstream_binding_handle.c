@@ -33,6 +33,7 @@ struct tstream_bh_state {
 	const struct ndr_interface_table *table;
 	uint32_t request_timeout;
 	size_t call_initial_read_size;
+	size_t max_pdu_size;
 	tstream_read_pdu_blob_full_fn_t *complete_pdu_fn;
 	void *complete_pdu_fn_private;
 	const struct dcerpc_binding *binding;
@@ -226,6 +227,7 @@ static struct tevent_req *tstream_bh_call_send(TALLOC_CTX *mem_ctx,
 					    ev,
 					    hs->stream,
 					    hs->call_initial_read_size,
+					    hs->max_pdu_size,
 					    hs->complete_pdu_fn,
 					    hs->complete_pdu_fn_private);
 	if (tevent_req_nomem(subreq, req)) {
@@ -313,6 +315,7 @@ struct dcerpc_binding_handle *tstream_binding_handle_create(
 	const struct ndr_interface_table *table,
 	struct tstream_context **stream,
 	size_t call_initial_read_size,
+	size_t max_pdu_size,
 	tstream_read_pdu_blob_full_fn_t *complete_pdu_fn,
 	void *complete_pdu_fn_private,
 	uint32_t max_data)
@@ -336,6 +339,7 @@ struct dcerpc_binding_handle *tstream_binding_handle_create(
 	hs->table = table;
 	hs->stream = talloc_move(hs, stream);
 	hs->call_initial_read_size = call_initial_read_size;
+	hs->max_pdu_size = max_pdu_size;
 	hs->complete_pdu_fn = complete_pdu_fn;
 	hs->complete_pdu_fn_private = complete_pdu_fn_private;
 

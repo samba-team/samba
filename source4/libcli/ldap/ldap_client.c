@@ -259,6 +259,7 @@ static void ldap_connection_recv_next(struct ldap_connection *conn)
 					    conn->event.event_ctx,
 					    conn->sockets.active,
 					    7, /* initial_read_size */
+					    LDAP_MAX_PDU_SIZE,
 					    ldap_full_packet,
 					    conn);
 	if (subreq == NULL) {
