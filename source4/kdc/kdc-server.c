@@ -355,6 +355,7 @@ static void kdc_tcp_call_loop(struct tevent_req *subreq)
 					    kdc_conn->conn->event.ctx,
 					    kdc_conn->tstream,
 					    4, /* initial_read_size */
+					    4 * 1024 * 1024, /* max_pdu_size */
 					    tstream_full_request_u32,
 					    kdc_conn);
 	if (subreq == NULL) {
@@ -422,6 +423,7 @@ static void kdc_tcp_call_proxy_done(struct tevent_req *subreq)
 					    kdc_conn->conn->event.ctx,
 					    kdc_conn->tstream,
 					    4, /* initial_read_size */
+					    4 * 1024 * 1024, /* max_pdu_size */
 					    tstream_full_request_u32,
 					    kdc_conn);
 	if (subreq == NULL) {
@@ -511,6 +513,7 @@ static void kdc_tcp_accept(struct stream_connection *conn)
 					    kdc_conn->conn->event.ctx,
 					    kdc_conn->tstream,
 					    4, /* initial_read_size */
+					    4 * 1024 * 1024, /* max_pdu_size */
 					    tstream_full_request_u32,
 					    kdc_conn);
 	if (subreq == NULL) {

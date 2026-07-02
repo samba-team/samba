@@ -167,6 +167,7 @@ static void wreplsrv_accept(struct stream_connection *conn)
 					    wrepl_conn->conn->event.ctx,
 					    wrepl_conn->tstream,
 					    4, /* initial_read_size */
+					    1 * 1024 * 1024, /* max_pdu_size */
 					    tstream_full_request_u32,
 					    wrepl_conn);
 	if (subreq == NULL) {
@@ -269,6 +270,7 @@ noreply:
 					    wrepl_conn->conn->event.ctx,
 					    wrepl_conn->tstream,
 					    4, /* initial_read_size */
+					    1 * 1024 * 1024 /* max_pdu_size */,
 					    tstream_full_request_u32,
 					    wrepl_conn);
 	if (subreq == NULL) {
@@ -401,6 +403,7 @@ NTSTATUS wreplsrv_in_connection_merge(struct wreplsrv_partner *partner,
 					    wrepl_in->conn->event.ctx,
 					    wrepl_in->tstream,
 					    4, /* initial_read_size */
+					    1 * 1024 * 1024, /* max_pdu_size */
 					    tstream_full_request_u32,
 					    wrepl_in);
 	if (subreq == NULL) {

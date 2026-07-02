@@ -228,6 +228,19 @@ NTSTATUS ldap_decode(struct asn1_data *data,
 bool ldap_encode(struct ldap_message *msg,
 		 const struct ldap_control_handler *control_handlers,
 		 DATA_BLOB *result, TALLOC_CTX *mem_ctx);
+/*
+ * The maximum PDU size for LDAP clients and servers, it is the
+ * hard limit of tstream_read_pdu_blob_send().
+ *
+ * LDAP clients and servers can see large PDUs, e.g. search replies
+ * or administrators raising "ldap max authenticated request size".
+ *
+ * The LDAP server applies "ldap max anonymous request size" and
+ * "ldap max authenticated request size" in its full_fn, before any
+ * buffer for the PDU is allocated.
+ */
+#define LDAP_MAX_PDU_SIZE TSTREAM_HARD_MAX_PDU_SIZE
+
 NTSTATUS ldap_full_packet(struct tstream_context *stream,
 			  void *private_data,
 			  DATA_BLOB blob,

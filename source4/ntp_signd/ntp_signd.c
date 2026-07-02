@@ -416,6 +416,7 @@ static void ntp_signd_call_loop(struct tevent_req *subreq)
 					    ntp_signd_conn->conn->event.ctx,
 					    ntp_signd_conn->tstream,
 					    4, /* initial_read_size */
+					    64 * 1024, /* max_pdu_size */
 					    tstream_full_request_u32,
 					    ntp_signd_conn);
 	if (subreq == NULL) {
@@ -506,6 +507,7 @@ static void ntp_signd_accept(struct stream_connection *conn)
 					    ntp_signd_conn->conn->event.ctx,
 					    ntp_signd_conn->tstream,
 					    4, /* initial_read_size */
+					    64 * 1024,
 					    tstream_full_request_u32,
 					    ntp_signd_conn);
 	if (subreq == NULL) {

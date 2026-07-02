@@ -522,6 +522,7 @@ static void kdc_tcp_proxy_connect_done(struct tevent_req *subreq)
 					    state->ev,
 					    state->proxy.stream,
 					    4, /* initial_read_size */
+					    4 * 1024 * 1024, /* max_pdu_size */
 					    tstream_full_request_u32,
 					    req);
 	if (tevent_req_nomem(subreq, req)) {
