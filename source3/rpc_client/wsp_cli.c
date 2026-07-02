@@ -35,6 +35,8 @@
 #include "libcli/smb/smbXcli_base.h"
 
 #define MSG_HDR_SIZE 16
+/* The maximum size of a WSP response we accept */
+#define WSP_MAX_PDU_SIZE (16 * 1024 * 1024)
 #define USED 1
 /*
  * 32-bit Windows XP operating system, 32-bit Windows Server 2003 operating
@@ -1909,6 +1911,7 @@ NTSTATUS wsp_server_connect(TALLOC_CTX *mem_ctx,
 					       NULL,
 					       &stream,
 					       MSG_HDR_SIZE,
+					       WSP_MAX_PDU_SIZE,
 					       wsp_resp_pdu_complete,
 					       ctx, 42280);
 	if (ctx->h == NULL) {

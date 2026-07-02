@@ -30,6 +30,7 @@ struct dcerpc_binding_handle *tstream_binding_handle_create(
 	const struct ndr_interface_table *table,
 	struct tstream_context **stream,
 	size_t call_initial_read_size,
+	size_t max_pdu_size,
 	tstream_read_pdu_blob_full_fn_t *complete_pdu_fn,
 	void *complete_pdu_fn_private,
 	uint32_t max_data);
