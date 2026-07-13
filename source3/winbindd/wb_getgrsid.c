@@ -18,6 +18,7 @@
 */
 
 #include "includes.h"
+#include "util/debug.h"
 #include "winbindd.h"
 #include "librpc/gen_ndr/ndr_winbind_c.h"
 #include "../libcli/security/security.h"
@@ -262,7 +263,20 @@ static void wb_getgrsid_got_alias_members_names(struct tevent_req *subreq)
 
 		if (n->sid_type == SID_NAME_USER ||
 		    n->sid_type == SID_NAME_COMPUTER) {
-			const char *name = fill_domain_username_talloc(
+			const char *name = NULL;
+
+			if (n->sid_index >= domains->count) {
+				D_WARNING("Invalid sid_index %" PRIu32 " "
+					  "for %.*s\n",
+					  n->sid_index,
+					  (int)n->name.length,
+					  n->name.string != NULL
+						  ? n->name.string
+						  : "");
+				continue;
+			}
+
+			name = fill_domain_username_talloc(
 				talloc_tos(),
 				domains->domains[n->sid_index].name.string,
 				n->name.string,
