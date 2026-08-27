@@ -1,7 +1,135 @@
 #!/bin/sh
 
-if [ "$FAKE_WBINFO_FAIL" = "yes" ]; then
+usage()
+{
+	echo "usage: wbinfo { --ping | --ping-dc | --check-secret }"
 	exit 1
+}
+
+if [ $# -ne 1 ]; then
+	usage
 fi
 
-exit 0
+DOMAIN="EXAMPLE"
+DC="dc.example.com"
+
+check_ok()
+{
+	_check="$1"
+
+	for _i in $FAKE_WBINFO_FAIL; do
+		if [ "$_i" = "$_check" ]; then
+			return 1
+		fi
+	done
+
+	return 0
+}
+
+do_ping()
+{
+	if ! check_ok "ping"; then
+		echo "Ping to winbindd failed"
+		echo "could not ping winbindd!" >&2
+		exit 1
+	fi
+
+	echo "Ping to winbindd succeeded"
+	exit 0
+}
+
+netlogon_status()
+{
+	_dom="$1"
+	_dc="$2"
+	_status="$3"
+
+	cat <<EOF
+checking the NETLOGON for domain[${_dom}] dc connection to "${_dc}" ${_status}
+EOF
+}
+
+winbind_not_available()
+{
+	_msg="$1"
+	_func="$2"
+
+	_code="WBC_ERR_WINBIND_NOT_AVAILABLE"
+	echo "could not obtain winbind interface_details: ${_code}" >&2
+	echo "could not obtain winbind domain name!" >&2
+	echo "$_msg"
+	echo "failed to call ${_func}: ${_code}" >&2
+}
+
+do_ping_dc()
+{
+	if ! check_ok "ping"; then
+		_msg=$(netlogon_status "" "" "failed")
+		winbind_not_available "$_msg" "wbcPingDc"
+		exit 1
+	fi
+
+	if ! check_ok "ping-dc"; then
+		# Could be more output, perhaps later
+		netlogon_status "$DOMAIN" "$DC" "failed"
+		exit 1
+	fi
+
+	netlogon_status "$DOMAIN" "$DC" "succeeded"
+	exit 0
+}
+
+trust_status()
+{
+	_dom="$1"
+	_status="$2"
+
+	cat <<EOF
+checking the trust secret for domain ${_dom} via RPC calls ${_status}
+EOF
+}
+
+do_check_secret()
+{
+	if ! check_ok "ping"; then
+		_msg=$(trust_status "(null)" "failed")
+		winbind_not_available "$_msg" "wbcCheckTrustCredentials"
+		echo "Could not check secret" >&2
+		exit 1
+	fi
+
+	if ! check_ok "ping-dc"; then
+		# Could be more output, perhaps later
+		trust_status "$DOMAIN" "failed"
+		exit 1
+	fi
+
+	if ! check_ok "check-secret"; then
+		trust_status "$DOMAIN" "failed"
+		_code="NT_STATUS_DOMAIN_CONTROLLER_NOT_FOUND (0xc0000233)"
+		cat >&2 <<EOF
+wbcCheckTrustCredentials(${DOMAIN}): error code was ${_code}
+failed to call wbcCheckTrustCredentials: WBC_ERR_AUTH_ERROR
+Could not check secret
+EOF
+		exit 1
+	fi
+
+	trust_status "$DOMAIN" "succeeded"
+	exit 0
+}
+
+case "$1" in
+--ping)
+	do_ping
+	;;
+--ping-dc)
+	do_ping_dc
+	;;
+--check-secret)
+	do_check_secret
+	;;
+*)
+	usage
+	;;
+esac
