@@ -8,6 +8,5 @@ setup
 
 wbinfo_down
 
-required_result 1 "ERROR: wbinfo --ping returned error"
-
+required_result 1 "ERROR: wbinfo --ping: fail count 1 >= threshold 1"
 simple_test
