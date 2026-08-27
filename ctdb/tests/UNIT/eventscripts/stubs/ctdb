@@ -143,6 +143,11 @@ ctdb_pnn()
 
 ctdb_leader()
 {
+	if [ "$FAKE_CTDB_LEADER" = "FAIL" ]; then
+		echo "Failed to get leader" >&2
+		return 1
+	fi
+
 	# Defaults to 0
 	echo "${FAKE_CTDB_LEADER:-${FAKE_CTDB_PNN:-0}}"
 }

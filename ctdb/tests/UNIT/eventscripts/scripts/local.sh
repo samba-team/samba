@@ -96,11 +96,18 @@ setup_date()
 	export FAKE_DATE_OUTPUT="$1"
 }
 
+setup_date_offset()
+{
+	_offset="$1"
+
+	_now=$(date '+%s')
+	_future=$((_now + _offset))
+	setup_date "$_future"
+}
+
 setup_date_one_hour_from_now()
 {
-	_now=$(date '+%s')
-	_one_hour_from_now=$((_now + 60 * 60))
-	setup_date "$_one_hour_from_now"
+	setup_date_offset $((60 * 60))
 }
 
 setup_tcp_listen()
