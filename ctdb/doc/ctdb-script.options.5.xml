@@ -868,6 +868,125 @@ CTDB_PER_IP_ROUTING_TABLE_ID_HIGH=9000
 
 	<varlistentry>
 	  <term>
+	    CTDB_MONITOR_WINBIND=<parameter>WINBIND_MONITOR_LIST</parameter>
+	  </term>
+	  <listitem>
+	    <para>
+	      WINBIND_MONITOR_LIST is a space-separated list of
+	      <parameter>CHECK</parameter><optional>:<parameter>INTERVAL</parameter><optional>:<parameter>THRESHOLDS</parameter></optional></optional>
+	      items.  Each item causes "wbinfo
+	      --<parameter>CHECK</parameter>" to be run during monitor
+	      events, at most once every INTERVAL seconds.  If this
+	      fails then a warning is logged or monitoring fails,
+	      subject to optional THRESHOLDS (see
+	      <citetitle>Monitoring Thresholds</citetitle> for
+	      details).
+	    </para>
+	    <para>
+	      Valid values for CHECK are "ping", "ping-dc" and
+	      "check-secret".  If a check fails then subsequent checks
+	      are not run, even if the failure is not logged.  Given
+	      that later items in this list of checks are dependent on
+	      earlier items, it is recommended to always specify
+	      checks in the above order (i.e. "ping" first).
+	      "check-secret" is only run on the leader node because
+	      the secret is shared across all nodes.  The leader is
+	      determined on every monitor event, so a node stops
+	      reporting "check-secret" failures as soon as it is no
+	      longer the leader, and a new leader runs this check on
+	      its next monitor event.  If the leader can not be
+	      determined then the result of the previous check still
+	      stands.
+	    </para>
+	    <para>
+	      Each check is given 5 seconds to complete.  A check
+	      that takes longer counts as a failure.
+	    </para>
+	    <para>
+	      INTERVAL is used to avoid running an expensive check on
+	      every monitor event.  It causes the check to be skipped
+	      if less time has passed than INTERVAL seconds.  When a
+	      check is skipped the result of the previous check still
+	      stands, so monitoring continues to fail if the error
+	      threshold has been reached.  If omitted, INTERVAL
+	      defaults to 0, meaning the check is run on every monitor
+	      event.
+	    </para>
+	    <para>
+	      If omitted, THRESHOLDS defaults to 1:1, meaning that an
+	      error is flagged on the first failure, so monitoring
+	      fails.
+	    </para>
+	    <para>
+	      An item with an invalid CHECK or INTERVAL is ignored,
+	      with a warning logged on every monitor event.  If there
+	      are no valid items then "ping" is used.
+	    </para>
+	    <para>
+	      Default is "ping", which expands to "ping:0:1:1" when
+	      defaults are substituted.  That is, attempt to ping
+	      winbind on every monitor event.  An error is flagged on
+	      the first failure, so monitoring fails.
+	    </para>
+	    <para>
+	      It would be good to have a stronger default but
+	      monitoring would then fail if the cluster is not yet
+	      joined to a domain.  A reasonable setting might be
+	      "ping ping-dc:60:1:10 check-secret:900:1":
+	    </para>
+	    <variablelist>
+	      <varlistentry>
+		<term>
+		  ping
+		</term>
+		<listitem>
+		  <para>
+		    An attempt to ping winbindd is run on every
+		    monitor event.  An error is flagged on the first
+		    failure, so monitoring fails.
+		  </para>
+		</listitem>
+	      </varlistentry>
+	      <varlistentry>
+		<term>
+		  ping-dc
+		</term>
+		<listitem>
+		  <para>
+		    An attempt to ping the AD DC is run with a minimum
+		    interval of 60s.  A warning is logged on
+		    successive failures 1 to 9.  An error is flagged
+		    on the 10th successive failure, so monitoring
+		    fails.  That is, monitoring fails after the DC has
+		    been unreachable for about 10 minutes.
+		  </para>
+		</listitem>
+	      </varlistentry>
+	      <varlistentry>
+		<term>
+		  check-secret
+		</term>
+		<listitem>
+		  <para>
+		    Checking the machine password is attempted every
+		    15 minutes from the leader node.  A warning is
+		    logged on the first failure and then every hour
+		    for successive failures.  Even though
+		    authentication is unlikely to be working, it seems
+		    pointless marking the leader node unhealthy
+		    because the issue will exist on all nodes.  That
+		    said, it could be argued that marking the leader
+		    node unhealthy would attract more attention to the
+		    issue.
+		  </para>
+		</listitem>
+	      </varlistentry>
+	    </variablelist>
+	  </listitem>
+	</varlistentry>
+
+	<varlistentry>
+	  <term>
 	    CTDB_SERVICE_WINBIND=<parameter>SERVICE</parameter>
 	  </term>
 	  <listitem>

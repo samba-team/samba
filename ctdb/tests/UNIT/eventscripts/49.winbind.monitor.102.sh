@@ -2,7 +2,7 @@
 
 . "${TEST_SCRIPTS_DIR}/unit.sh"
 
-define_test "winbind down"
+define_test "defaults, winbind down"
 
 setup
 

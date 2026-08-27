@@ -2,7 +2,7 @@
 
 . "${TEST_SCRIPTS_DIR}/unit.sh"
 
-define_test "all OK"
+define_test "defaults, all OK"
 
 setup
 

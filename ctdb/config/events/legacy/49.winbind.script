@@ -16,8 +16,9 @@ load_script_options
 
 ctdb_setup_state_dir "service" "$service_name"
 
-# Well within the time allowed for all monitor event scripts
-check_timeout=10
+# Up to 3 checks must fit well within the time allowed for all
+# monitor event scripts
+check_timeout=5
 
 service_start()
 {
@@ -37,18 +38,89 @@ service_stop()
 	service "$CTDB_SERVICE_WINBIND" stop
 }
 
-monitor_init()
+validate_item()
 {
-	# Forget failures from a previous run
-	failcount_init "wbinfo --ping"
+	_check="$1"
+	_interval="$2"
+
+	case "$_check" in
+	ping | ping-dc | check-secret)
+		:
+		;;
+	*)
+		printf 'WARNING: Invalid check "%s" in CTDB_MONITOR_WINBIND\n' \
+			"$_check"
+		return 1
+		;;
+	esac
+
+	if ! echo "$_interval" | grep -qx '[0-9][0-9]*'; then
+		printf 'WARNING: Invalid interval "%s" in "%s" check\n' \
+			"$_interval" "$_check"
+		return 1
+	fi
+
+	return 0
 }
 
-monitor()
+monitor_init()
 {
-	_check="ping"
-	_thresholds="1:1" # Error on first failure
+	# Forget the results and timing of checks from a previous run
+	for _check in ping ping-dc check-secret; do
+		failcount_init "wbinfo --${_check}"
+		# script_state_dir set by ctdb_setup_state_dir()
+		# shellcheck disable=SC2154
+		rm -f "${script_state_dir}/${_check}.last-check"
+	done
+}
+
+monitor_1()
+{
+	_check="$1"
+	_interval="$2"
+	_thresholds="$3"
+
+	# script_state_dir set by ctdb_setup_state_dir()
+	# shellcheck disable=SC2154
+	_interval_stamp="${script_state_dir}/${_check}.last-check"
 
 	_command="wbinfo --${_check}"
+
+	# Only run check-secret on the leader node
+	if [ "$_check" = "check-secret" ]; then
+		if ! _pnn=$(ctdb_get_pnn) ||
+			! _leader=$($CTDB leader) ||
+			[ -z "$_pnn" ] ||
+			[ -z "$_leader" ] ||
+			[ "$_leader" = "UNKNOWN" ]; then
+			# Not known whether this node is leader, so
+			# the result of the previous check still stands
+			failcount_recheck "$_command" "$_thresholds"
+			return
+		fi
+
+		if [ "$_pnn" != "$_leader" ]; then
+			# Forget failures from when this node was
+			# leader, and check as soon as it is leader
+			failcount_init "$_command"
+			rm -f "$_interval_stamp"
+			return 0
+		fi
+	fi
+
+	if [ "$_interval" -gt 0 ]; then
+		if _mtime=$(stat_mtime_seconds "$_interval_stamp"); then
+			_now=$(date '+%s')
+			if [ $((_now - _mtime)) -lt "$_interval" ]; then
+				# Not running the check, so the result
+				# of the previous check still stands
+				failcount_recheck "$_command" "$_thresholds"
+				return
+			fi
+		fi
+
+		touch "$_interval_stamp"
+	fi
 
 	# A hung check would otherwise time out the whole event,
 	# without the failure being counted
@@ -62,6 +134,49 @@ monitor()
 		_out="${_command} timed out after ${check_timeout}s"
 	fi
 	failcount_incr "$_command" "$_thresholds" "$_out"
+
+	# Failed, even if failcount_incr() did not log anything
+	return 1
+}
+
+monitor()
+{
+	if [ -z "$CTDB_MONITOR_WINBIND" ]; then
+		CTDB_MONITOR_WINBIND="ping"
+	fi
+
+	_num_valid=0
+	for _item in $CTDB_MONITOR_WINBIND; do
+		# Each item looks like check:interval:thresholds -
+		# interval defaults to 0, thresholds defaults to 1:1
+		IFS=":" read -r _check _interval _thresholds <<EOF
+$_item
+EOF
+		if [ -z "$_interval" ]; then
+			_interval="0"
+		fi
+		if [ -z "$_thresholds" ]; then
+			_thresholds="1:1"
+		fi
+
+		# Ignore an item with an invalid check or interval
+		if ! validate_item "$_check" "$_interval"; then
+			continue
+		fi
+		_num_valid=$((_num_valid + 1))
+
+		# Later checks depend on earlier ones, so stop at the
+		# first failure
+		if ! monitor_1 "$_check" "$_interval" "$_thresholds"; then
+			return
+		fi
+	done
+
+	# Don't let a broken setting stop winbind being monitored
+	if [ "$_num_valid" -eq 0 ]; then
+		echo "WARNING: No valid checks in CTDB_MONITOR_WINBIND, using \"ping\""
+		monitor_1 "ping" "0" "1:1"
+	fi
 }
 
 ###########################
