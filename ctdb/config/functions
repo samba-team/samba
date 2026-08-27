@@ -973,13 +973,13 @@ _failcount_common()
 
 case "$CTDB_PLATFORM_STYLE" in
 freebsd)
-	_stat_mtime_seconds()
+	stat_mtime_seconds()
 	{
 		stat -f '%m' -t '%s' "$@" 2>/dev/null
 	}
 	;;
 *)
-	_stat_mtime_seconds()
+	stat_mtime_seconds()
 	{
 		stat -c '%Y' "$@" 2>/dev/null
 	}
@@ -1086,7 +1086,7 @@ failcount_incr()
 	# according to failcount interval.  In this case, also print
 	# the output.
 	if [ -z "$_unhealthy_threshold" ] && [ -n "$failcount_interval" ]; then
-		if _mtime=$(_stat_mtime_seconds "$_failcount_warn_stamp"); then
+		if _mtime=$(stat_mtime_seconds "$_failcount_warn_stamp"); then
 			_now=$(date '+%s')
 			if [ $((_now - _mtime)) -lt "$failcount_interval" ]; then
 				return
