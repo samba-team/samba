@@ -338,6 +338,7 @@ _t_setup()
 		;;
 	*)
 		_t_dir="${_fake_db_prefix_dir}/volatile/$1"
+		;;
 	esac
 
 	mkdir -p "$_t_dir"
@@ -407,9 +408,9 @@ getdbmap_1()
 
 	_name=$(basename "$_path")
 	_id=$(echo "${_name}:${_path}" |
-		      od -A n -t x4 |
-		      tr '[:lower:]' '[:upper:]' |
-		      sed -n -e 's| ||g' -e '1s|\(........\).*|0x\1|p')
+		od -A n -t x4 |
+		tr '[:lower:]' '[:upper:]' |
+		sed -n -e 's| ||g' -e '1s|\(........\).*|0x\1|p')
 
 	echo "|${_id}|${_name}|${_tpath}|${_persistent}|0|0|0|0|"
 }
@@ -422,14 +423,14 @@ ctdb_getdbmap()
 
 	echo '|ID|Name|Path|Persistent|Sticky|Unhealthy|Readonly|Replicated|'
 
-	for i in "${_fake_db_prefix_dir}/volatile/"* ; do
+	for i in "${_fake_db_prefix_dir}/volatile/"*; do
 		if [ ! -d "$i" ]; then
 			continue
 		fi
 		getdbmap_1 "$i" 0
 	done
 
-	for i in "${_fake_db_prefix_dir}/persistent/"* ; do
+	for i in "${_fake_db_prefix_dir}/persistent/"*; do
 		if [ ! -d "$i" ]; then
 			continue
 		fi
@@ -471,7 +472,7 @@ ctdb_backupdb()
 	if {
 		echo "Fake backup of ${_db}"
 		ctdb_catdb "$_db"
-	}>"$_file"; then
+	} >"$_file"; then
 		echo "Database backed up to ${_file}"
 	fi
 }
