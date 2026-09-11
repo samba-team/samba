@@ -198,6 +198,8 @@ static void domain_master_node_status_success(struct subnet_record *subrec,
 	if (answers->rdlength > 0) {
 		char *p = answers->rdata;
 		int numnames = CVAL(p, 0);
+		int max_names = (answers->rdlength - 1) / 18;
+		numnames = MIN(numnames, max_names);
 
 		p += 1;
 
@@ -420,6 +422,8 @@ static void get_domain_master_name_node_status_success(struct subnet_record *sub
 	if (answers->rdlength > 0) {
 		char *p = answers->rdata;
 		int numnames = CVAL(p, 0);
+		int max_names = (answers->rdlength - 1) / 18;
+		numnames = MIN(numnames, max_names);
 
 		p += 1;
 
