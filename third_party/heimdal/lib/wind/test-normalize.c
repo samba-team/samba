@@ -137,6 +137,22 @@ test(char *buf, unsigned lineno)
     return 0;
 }
 
+static int
+test_leading_combining_overrun(void)
+{
+    const uint32_t in = 0x0300;
+    uint32_t out = 0xdeadbeef;
+    size_t out_len = 0;
+    int ret;
+
+    ret = _wind_stringprep_normalize(&in, 1, &out, &out_len);
+    if (ret != WIND_ERR_OVERRUN || out != 0xdeadbeef) {
+	printf("leading combining character exceeded output buffer\n");
+	return 1;
+    }
+    return 0;
+}
+
 int
 main(int argc, char **argv)
 {
@@ -175,5 +191,6 @@ main(int argc, char **argv)
 	failures += test(buf, lineno);
     }
     fclose(f);
+    failures += test_leading_combining_overrun();
     return failures != 0;
 }
