@@ -257,6 +257,8 @@ combine(const uint32_t *in, size_t in_len,
 
     for (i = 0; i < in_len;) {
 	while (i < in_len && _wind_combining_class(in[i]) != 0) {
+	    if (o >= *out_len)
+		return WIND_ERR_OVERRUN;
 	    out[o++] = in[i++];
 	}
 	if (i < in_len) {
