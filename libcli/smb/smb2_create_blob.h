@@ -52,8 +52,14 @@ struct smb_create_returns {
 };
 
 /*
-  parse a set of SMB2 create blobs
-*/
+ * parse a set of SMB2 create blobs
+ *
+ * "blobs" must be zero-initialized. On success, blobs->blobs is
+ * allocated on mem_ctx. All tags and data are talloc descendants
+ * of blobs->blobs, but not necessarily its direct children, so
+ * TALLOC_FREE(blobs->blobs) releases everything. Empty data is
+ * returned as data_blob_null.
+ */
 NTSTATUS smb2_create_blob_parse(TALLOC_CTX *mem_ctx, const DATA_BLOB buffer,
 				struct smb2_create_blobs *blobs);
 

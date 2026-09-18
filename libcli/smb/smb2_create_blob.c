@@ -29,6 +29,31 @@ static size_t smb2_create_blob_padding(uint32_t offset, size_t n)
 	return n - (offset & (n-1));
 }
 
+struct smb2_create_blob_hdr {
+	uint32_t next;
+	/*
+	 * The next 3 are uint16 on the wire. Make them uint32 here so
+	 * that adding name_offset and name_length can't overflow.
+	 * data_offset + data_length can, data_length is a full uint32.
+	 */
+	uint32_t name_offset;
+	uint32_t name_length;
+	uint32_t data_offset;
+	uint32_t data_length;
+};
+
+static struct smb2_create_blob_hdr smb2_create_blob_pull_hdr(
+	const uint8_t *data)
+{
+	return (struct smb2_create_blob_hdr){
+		.next = PULL_LE_U32(data, 0),
+		.name_offset = PULL_LE_U16(data, 4),
+		.name_length = PULL_LE_U16(data, 6),
+		.data_offset = PULL_LE_U16(data, 10),
+		.data_length = PULL_LE_U32(data, 12),
+	};
+}
+
 /*
   parse a set of SMB2 create blobs
 */
@@ -36,65 +61,197 @@ NTSTATUS smb2_create_blob_parse(TALLOC_CTX *mem_ctx, const DATA_BLOB buffer,
 				struct smb2_create_blobs *blobs)
 {
 	const uint8_t *data = buffer.data;
-	uint32_t remaining = buffer.length;
+	uint32_t remaining;
+	uint32_t payload_size = 0;
+	uint32_t num_blobs = 0;
+	uint32_t num_nonempty = 0;
+	uint8_t *pool = NULL;
+	struct smb2_create_blob *array = NULL;
+	uint32_t i;
 
-	while (remaining > 0) {
-		uint32_t next;
-		uint32_t name_offset, name_length;
-		uint32_t data_offset;
-		uint32_t data_length;
-		char *tag;
-		DATA_BLOB b;
-		NTSTATUS status;
-
-		if (remaining < 16) {
-			return NT_STATUS_INVALID_PARAMETER;
-		}
-		next        = IVAL(data, 0);
-		name_offset = SVAL(data, 4);
-		name_length = SVAL(data, 6);
-#if 0
-		reserved    = SVAL(data, 8);
-#endif
-		data_offset = SVAL(data, 10);
-		data_length = IVAL(data, 12);
-
-		if ((next & 0x7) != 0 ||
-		    next > remaining ||
-		    name_offset != 16 ||
-		    name_length < 4 ||
-		    name_offset + name_length > remaining ||
-		    (data_offset & 0x7) != 0 ||
-		    (data_offset && (data_offset < name_offset + name_length)) ||
-		    (data_offset > remaining) ||
-		    (data_offset + (uint64_t)data_length > remaining)) {
-			return NT_STATUS_INVALID_PARAMETER;
-		}
-
-		tag = talloc_strndup(mem_ctx, (const char *)data + name_offset, name_length);
-		if (tag == NULL) {
-			return NT_STATUS_NO_MEMORY;
-		}
-
-		b = data_blob_const(data+data_offset, data_length);
-		status = smb2_create_blob_add(mem_ctx, blobs, tag, b);
-		if (!NT_STATUS_IS_OK(status)) {
-			return status;
-		}
-
-		talloc_free(tag);
-
-		if (next == 0) break;
-
-		remaining -= next;
-		data += next;
-
-		if (remaining < 16) {
-			return NT_STATUS_INVALID_PARAMETER;
-		}
+	if ((blobs->num_blobs != 0) || (blobs->blobs != NULL)) {
+		return NT_STATUS_INTERNAL_ERROR;
 	}
 
+	if (buffer.length == 0) {
+		return NT_STATUS_OK;
+	}
+
+	if (buffer.length > UINT32_MAX) {
+		return NT_STATUS_INVALID_PARAMETER;
+	}
+
+	remaining = buffer.length;
+
+	/*
+	 * Validate the wire format, work out how many blobs there are
+	 * and how much space their tag strings and data will need.
+	 */
+	while (remaining >= 16) {
+		struct smb2_create_blob_hdr hdr = smb2_create_blob_pull_hdr(
+			data);
+		uint32_t name_end = 0;
+		uint32_t data_end = 0;
+		bool oob;
+
+		if (((hdr.next & 0x7) != 0) || (hdr.next > remaining) ||
+		    (hdr.name_offset != 16) || (hdr.name_length < 4))
+		{
+			return NT_STATUS_INVALID_PARAMETER;
+		}
+
+		oob = smb_buffer_oob(remaining,
+				     hdr.name_offset,
+				     hdr.name_length);
+		if (oob) {
+			return NT_STATUS_INVALID_PARAMETER;
+		}
+		name_end = hdr.name_offset + hdr.name_length;
+
+		/*
+		 * MS-SMB2 2.2.13.2: The server MUST ignore DataOffset
+		 * if DataLength is 0, and Windows clients send any
+		 * value there. So only look at data_offset for
+		 * non-empty data. Empty data does not occupy any space
+		 * in the chain, so it must not influence "next" either.
+		 */
+		if (hdr.data_length != 0) {
+			/*
+			 * name_end >= 20, so this also rejects a
+			 * data_offset of 0.
+			 */
+			if (((hdr.data_offset & 0x7) != 0) ||
+			    (hdr.data_offset < name_end))
+			{
+				return NT_STATUS_INVALID_PARAMETER;
+			}
+
+			oob = smb_buffer_oob(remaining,
+					     hdr.data_offset,
+					     hdr.data_length);
+			if (oob) {
+				return NT_STATUS_INVALID_PARAMETER;
+			}
+
+			/*
+			 * data_length is a full uint32: Only add it
+			 * after the smb_buffer_oob() check above has
+			 * bounded the sum.
+			 */
+			data_end = hdr.data_offset + hdr.data_length;
+			num_nonempty += 1;
+		}
+
+		if ((hdr.next != 0) && (hdr.next < MAX(name_end, data_end))) {
+			return NT_STATUS_INVALID_PARAMETER;
+		}
+
+		/*
+		 * Can't overflow: There are less than 2^28 blobs, see
+		 * the comment at talloc_pooled_object() below.
+		 * num_nonempty counts a subset of the same blobs.
+		 */
+		num_blobs += 1;
+
+		/*
+		 * This can't overflow: "payload_size" is bounded by
+		 * buffer.length via "remaining". The minimum size of
+		 * 16 bytes for the header protects the "+1".
+		 */
+		payload_size += hdr.name_length + hdr.data_length + 1;
+
+		if (hdr.next == 0) {
+			break;
+		}
+
+		/*
+		 * Can't underflow, "hdr.next > remaining" was
+		 * rejected above.
+		 */
+		remaining -= hdr.next;
+		data += hdr.next;
+	}
+
+	if (remaining < 16) {
+		/*
+		 * Something left in "buffer" that won't even fill a header
+		 */
+		return NT_STATUS_INVALID_PARAMETER;
+	}
+
+	array = talloc_array(mem_ctx, struct smb2_create_blob, num_blobs);
+	if (array == NULL) {
+		return NT_STATUS_NO_MEMORY;
+	}
+
+	/*
+	 * Pool for the per-blob tags and data. It hangs off the array,
+	 * so freeing blobs->blobs releases everything. "uint8_t" is just
+	 * an anchor for the pool. Every blob needs a tag, but empty data
+	 * becomes data_blob_null without a talloc chunk, so don't reserve
+	 * talloc headers for it.
+	 *
+	 * "num_blobs + num_nonempty" can't overflow: Every blob but the
+	 * last one takes at least 24 bytes ("next" is 8-aligned and not
+	 * below name_end >= 20), so buffer.length <= UINT32_MAX allows
+	 * less than 2^28 blobs. num_nonempty <= num_blobs.
+	 */
+	pool = talloc_pooled_object(array,
+				    uint8_t,
+				    num_blobs + num_nonempty,
+				    payload_size);
+	if (pool == NULL) {
+		goto fail;
+	}
+
+	data = buffer.data;
+
+	/*
+	 * The loop above checked the data structures and sized the
+	 * pool exactly, so the allocations below are expected to be
+	 * served from the pool. Still check for failure: talloc falls
+	 * back to malloc when a pool is exhausted, and we should not
+	 * crash if the allocation pattern here is ever changed.
+	 */
+	for (i = 0; i < num_blobs; i++) {
+		struct smb2_create_blob_hdr hdr = smb2_create_blob_pull_hdr(
+			data);
+		const char *name = (const char *)data + hdr.name_offset;
+		struct smb2_create_blob *b = &array[i];
+
+		/*
+		 * Leaves b->data as data_blob_null for empty data
+		 */
+		*b = (struct smb2_create_blob){
+			.tag = talloc_strndup(pool, name, hdr.name_length),
+		};
+		if (b->tag == NULL) {
+			goto fail;
+		}
+
+		if (hdr.data_length != 0) {
+			b->data = data_blob_talloc(pool,
+						   data + hdr.data_offset,
+						   hdr.data_length);
+			if (b->data.data == NULL) {
+				goto fail;
+			}
+		}
+
+		if (hdr.next == 0) {
+			break;
+		}
+		data += hdr.next;
+	}
+
+	blobs->blobs = array;
+	blobs->num_blobs = num_blobs;
+
 	return NT_STATUS_OK;
+
+fail:
+	TALLOC_FREE(array);
+	return NT_STATUS_NO_MEMORY;
 }
 
 

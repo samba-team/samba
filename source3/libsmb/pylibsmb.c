@@ -1029,14 +1029,23 @@ static PyObject *py_cli_create_contexts(const struct smb2_create_blobs *blobs)
 
 	for (i=0; i<blobs->num_blobs; i++) {
 		struct smb2_create_blob *blob = &blobs->blobs[i];
+		const uint8_t *data = blob->data.data;
 		PyObject *py_blob = NULL;
 		int ret;
 
-		py_blob = Py_BuildValue(
-			"(yy#)",
-			blob->tag,
-			blob->data.data,
-			(int)blob->data.length);
+		if (data == NULL) {
+			/*
+			 * smb2_create_blob_parse() returns empty data as
+			 * data_blob_null. "y#" would turn the NULL
+			 * pointer into None, we want b''.
+			 */
+			data = (const uint8_t *)"";
+		}
+
+		py_blob = Py_BuildValue("(yy#)",
+					blob->tag,
+					data,
+					(int)blob->data.length);
 		if (py_blob == NULL) {
 			goto fail;
 		}
