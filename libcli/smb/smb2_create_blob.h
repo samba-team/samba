@@ -52,6 +52,16 @@ struct smb_create_returns {
 };
 
 /*
+ * DoS limits enforced by smb2_create_blob_parse() on top of the
+ * memory-safety checks: The number of blobs and the combined bytes of
+ * their tags and data. The byte limit does not include the blobs
+ * array and the talloc headers for tags and non-empty data, which add
+ * up to about 2.5 MB on top with SMB2_CREATE_BLOB_MAX_COUNT blobs.
+ */
+#define SMB2_CREATE_BLOB_MAX_COUNT 8192
+#define SMB2_CREATE_BLOB_MAX_TOTAL_BYTES (4 * 1024 * 1024)
+
+/*
  * parse a set of SMB2 create blobs
  *
  * "blobs" must be zero-initialized. On success, blobs->blobs is

@@ -152,6 +152,9 @@ NTSTATUS smb2_create_blob_parse(TALLOC_CTX *mem_ctx, const DATA_BLOB buffer,
 		 * num_nonempty counts a subset of the same blobs.
 		 */
 		num_blobs += 1;
+		if (num_blobs > SMB2_CREATE_BLOB_MAX_COUNT) {
+			return NT_STATUS_INVALID_PARAMETER;
+		}
 
 		/*
 		 * This can't overflow: "payload_size" is bounded by
@@ -159,6 +162,9 @@ NTSTATUS smb2_create_blob_parse(TALLOC_CTX *mem_ctx, const DATA_BLOB buffer,
 		 * 16 bytes for the header protects the "+1".
 		 */
 		payload_size += hdr.name_length + hdr.data_length + 1;
+		if (payload_size > SMB2_CREATE_BLOB_MAX_TOTAL_BYTES) {
+			return NT_STATUS_INVALID_PARAMETER;
+		}
 
 		if (hdr.next == 0) {
 			break;
