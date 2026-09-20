@@ -1069,12 +1069,19 @@ Dispatch a browse frame from port 138 to the correct processing function.
 static void process_browse_packet(struct packet_struct *p, const char *buf,int len)
 {
 	struct dgram_packet *dgram = &p->packet.dgram;
-	int command = CVAL(buf,0);
+	uint8_t command;
 	struct subnet_record *subrec = find_subnet_for_dgram_browse_packet(p);
 	char scope[64];
 	unstring src_name;
 	const char *payload = buf + 1;
-	size_t payload_len = len > 0 ? len - 1 : 0;
+	size_t payload_len;
+
+	if (len < 1) {
+		return;
+	}
+	payload_len = len - 1;
+
+	command = PULL_LE_U8(buf, 0);
 
 	/* Drop the packet if it's a different NetBIOS scope, or the source is from one of our names. */
 	pull_ascii(scope, dgram->dest_name.scope, 64, 64, STR_TERMINATE);
