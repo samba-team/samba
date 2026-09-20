@@ -263,14 +263,38 @@ void process_election(struct subnet_record *subrec,
 		      size_t len)
 {
 	struct dgram_packet *dgram = &p->packet.dgram;
-	int version = CVAL(buf,0);
-	uint32_t criterion = IVAL(buf,1);
-	int timeup = IVAL(buf,5)/1000;
-	unstring server_name;
+	int version;
+	uint32_t criterion;
+	int timeup;
+	unstring server_name = {};
 	struct work_record *work;
 	unstring workgroup_name;
 
-	pull_ascii_nstring(server_name, sizeof(server_name), buf+13);
+	/*
+	 * 1 byte version, 4 bytes criterion, 4 bytes uptime, 4 bytes
+	 * reserved = 13 bytes. The NUL-terminated server name follows,
+	 * it is empty when the sender lost the election.
+	 */
+	if (len < 13) {
+		DBG_NOTICE("ignoring election packet of length %zu (expected "
+			   "at least 13) from IP %s\n",
+			   len,
+			   inet_ntoa(p->ip));
+		return;
+	}
+
+	version = PULL_LE_U8(buf, 0);
+	criterion = PULL_LE_U32(buf, 1);
+	timeup = PULL_LE_U32(buf, 5) / 1000;
+
+	if (len > 13) {
+		/* len > 13, no underflow */
+		pull_ascii(server_name,
+			   buf + 13,
+			   sizeof(server_name),
+			   MIN(len - 13, sizeof(nstring)),
+			   STR_TERMINATE);
+	}
 	pull_ascii_nstring(workgroup_name, sizeof(workgroup_name), dgram->dest_name.name);
 
 	server_name[15] = 0;  
