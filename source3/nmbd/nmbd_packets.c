@@ -1171,12 +1171,23 @@ command code %d from %s IP %s to %s\n", subrec->subnet_name, command, nmb_namest
 static void process_lanman_packet(struct packet_struct *p, const char *buf,int len)
 {
 	struct dgram_packet *dgram = &p->packet.dgram;
-	int command = SVAL(buf,0);
+	int command;
 	struct subnet_record *subrec = find_subnet_for_dgram_browse_packet(p);
 	char scope[64];
 	unstring src_name;
 	const char *payload = buf + 1;
 	size_t payload_len = len > 1 ? len - 1 : 0;
+
+	/* 2 byte command. */
+	if (len < 2) {
+		DBG_NOTICE("ignoring lanman packet of length %d (expected "
+			   "at least 2) from IP %s\n",
+			   len,
+			   inet_ntoa(p->ip));
+		return;
+	}
+
+	command = PULL_LE_U16(buf, 0);
 
 	/* Drop the packet if it's a different NetBIOS scope, or the source is from one of our names. */
 
