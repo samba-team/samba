@@ -750,11 +750,23 @@ void process_get_backup_list_request(struct subnet_record *subrec,
 {
 	struct dgram_packet *dgram = &p->packet.dgram;
 	struct work_record *work;
-	unsigned char max_number_requested = CVAL(buf,0);
-	uint32_t token = IVAL(buf,1); /* Sender's key index for the workgroup. */
+	unsigned char max_number_requested;
+	uint32_t token; /* Sender's key index for the workgroup. */
 	int name_type = dgram->dest_name.name_type;
 	unstring workgroup_name;
 	struct subnet_record *search_subrec = subrec;
+
+	/* 1 byte max_number_requested + 4 bytes token. */
+	if (len < 5) {
+		DBG_NOTICE("ignoring request packet of length %zu (expected "
+			   "at least 5) from IP %s\n",
+			   len,
+			   inet_ntoa(p->ip));
+		return;
+	}
+
+	max_number_requested = PULL_LE_U8(buf, 0);
+	token = PULL_LE_U32(buf, 1);
 
 	pull_ascii_nstring(workgroup_name, sizeof(workgroup_name), dgram->dest_name.name);
 
