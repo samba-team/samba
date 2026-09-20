@@ -311,17 +311,42 @@ void process_local_master_announce(struct subnet_record *subrec,
 				   size_t len)
 {
 	struct dgram_packet *dgram = &p->packet.dgram;
-	int ttl = IVAL(buf,1)/1000;
+	int ttl;
 	unstring server_name;
-	uint32_t servertype = IVAL(buf,23);
-	fstring comment;
+	uint32_t servertype;
+	fstring comment = {};
 	unstring work_name;
 	struct work_record *work = NULL;
 	struct server_record *servrec;
 	unstring source_name;
 
+	/*
+	 * 1 byte update count, 4 bytes periodicity, 16 bytes server
+	 * name, 2 bytes OS version, 4 bytes server type = 27 bytes.
+	 * Bytes 27-30 hold the browser version and the signature,
+	 * see send_announcement(), nmbd ignores them. The comment
+	 * starts at offset 31 and may be missing.
+	 */
+	if (len < 27) {
+		DBG_NOTICE("ignoring announce packet of length %zu (expected "
+			   "at least 27) from IP %s\n",
+			   len,
+			   inet_ntoa(p->ip));
+		return;
+	}
+
+	ttl = PULL_LE_U32(buf, 1) / 1000;
+	servertype = PULL_LE_U32(buf, 23);
+
 	pull_ascii_nstring(server_name,sizeof(server_name),buf+5);
-	pull_ascii_fstring(comment, buf+31);
+	if (len > 31) {
+		/* len > 31, no underflow */
+		pull_ascii(comment,
+			   buf + 31,
+			   sizeof(comment),
+			   len - 31,
+			   STR_TERMINATE);
+	}
 	pull_ascii_nstring(source_name, sizeof(source_name), dgram->source_name.name);
 	pull_ascii_nstring(work_name, sizeof(work_name), dgram->dest_name.name);
 
