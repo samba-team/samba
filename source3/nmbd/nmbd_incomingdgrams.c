@@ -844,8 +844,19 @@ void process_reset_browser(struct subnet_record *subrec,
 			   size_t len)
 {
 	struct dgram_packet *dgram = &p->packet.dgram;
-	int state = CVAL(buf,0);
+	int state;
 	struct subnet_record *sr;
+
+	/* 1 byte state. */
+	if (len < 1) {
+		DBG_NOTICE("ignoring reset packet of length %zu (expected "
+			   "at least 1) from IP %s\n",
+			   len,
+			   inet_ntoa(p->ip));
+		return;
+	}
+
+	state = PULL_LE_U8(buf, 0);
 
 	DEBUG(1,("process_reset_browser: received diagnostic browser reset \
 request from %s IP %s state=0x%X\n",
