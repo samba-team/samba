@@ -1091,58 +1091,51 @@ mismatch with our scope (%s).\n", inet_ntoa(p->ip), scope, lp_netbios_scope()));
 		return;
 	}
 
+	debug_browse_data(buf, len);
+
 	switch (command) {
 		case ANN_HostAnnouncement:
-			debug_browse_data(buf, len);
 			process_host_announce(subrec, p, payload, payload_len);
 			break;
 		case ANN_DomainAnnouncement:
-			debug_browse_data(buf, len);
 			process_workgroup_announce(subrec,
 						   p,
 						   payload,
 						   payload_len);
 			break;
 		case ANN_LocalMasterAnnouncement:
-			debug_browse_data(buf, len);
 			process_local_master_announce(subrec,
 						      p,
 						      payload,
 						      payload_len);
 			break;
 		case ANN_AnnouncementRequest:
-			debug_browse_data(buf, len);
 			process_announce_request(subrec,
 						 p,
 						 payload,
 						 payload_len);
 			break;
 		case ANN_Election:
-			debug_browse_data(buf, len);
 			process_election(subrec, p, payload, payload_len);
 			break;
 		case ANN_GetBackupListReq:
-			debug_browse_data(buf, len);
 			process_get_backup_list_request(subrec,
 							p,
 							payload,
 							payload_len);
 			break;
 		case ANN_GetBackupListResp:
-			debug_browse_data(buf, len);
 			/* We never send ANN_GetBackupListReq so we should never get these. */
 			DEBUG(0,("process_browse_packet: Discarding GetBackupListResponse \
 packet from %s IP %s\n", nmb_namestr(&dgram->source_name), inet_ntoa(p->ip)));
 			break;
 		case ANN_ResetBrowserState:
-			debug_browse_data(buf, len);
 			process_reset_browser(subrec, p, payload, payload_len);
 			break;
 		case ANN_MasterAnnouncement:
 			/* Master browser datagrams must be processed on the unicast subnet. */
 			subrec = unicast_subnet;
 
-			debug_browse_data(buf, len);
 			process_master_browser_announce(subrec,
 							p,
 							payload,
@@ -1152,13 +1145,11 @@ packet from %s IP %s\n", nmb_namestr(&dgram->source_name), inet_ntoa(p->ip)));
 			/*
 			 * We don't currently implement this. Log it just in case.
 			 */
-			debug_browse_data(buf, len);
 			DEBUG(10,("process_browse_packet: On subnet %s ignoring browse packet \
 command ANN_BecomeBackup from %s IP %s to %s\n", subrec->subnet_name, nmb_namestr(&dgram->source_name),
 					inet_ntoa(p->ip), nmb_namestr(&dgram->dest_name)));
 			break;
 		default:
-			debug_browse_data(buf, len);
 			DEBUG(0,("process_browse_packet: On subnet %s ignoring browse packet \
 command code %d from %s IP %s to %s\n", subrec->subnet_name, command, nmb_namestr(&dgram->source_name),
 				inet_ntoa(p->ip), nmb_namestr(&dgram->dest_name)));
