@@ -520,7 +520,10 @@ done:
   Process an incoming LanMan host announcement packet.
 *******************************************************************/
 
-void process_lm_host_announce(struct subnet_record *subrec, struct packet_struct *p, const char *buf, int len)
+void process_lm_host_announce(struct subnet_record *subrec,
+			      struct packet_struct *p,
+			      const char *buf,
+			      size_t len)
 {
 	struct dgram_packet *dgram = &p->packet.dgram;
 	uint32_t servertype = IVAL(buf,1);
@@ -941,7 +944,10 @@ done:
   through the "lm announce" parameter in smb.conf)
 ******************************************************************/
 
-void process_lm_announce_request(struct subnet_record *subrec, struct packet_struct *p, const char *buf, int len)
+void process_lm_announce_request(struct subnet_record *subrec,
+				 struct packet_struct *p,
+				 const char *buf,
+				 size_t len)
 {
 	struct dgram_packet *dgram = &p->packet.dgram;
 	unstring workgroup_name;

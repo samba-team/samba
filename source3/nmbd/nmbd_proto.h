@@ -102,7 +102,10 @@ void process_master_browser_announce(struct subnet_record *subrec,
 				     struct packet_struct *p,
 				     const char *buf,
 				     size_t len);
-void process_lm_host_announce(struct subnet_record *subrec, struct packet_struct *p, const char *buf, int len);
+void process_lm_host_announce(struct subnet_record *subrec,
+			      struct packet_struct *p,
+			      const char *buf,
+			      size_t len);
 void process_get_backup_list_request(struct subnet_record *subrec,
 				     struct packet_struct *p,
 				     const char *buf,
@@ -115,7 +118,10 @@ void process_announce_request(struct subnet_record *subrec,
 			      struct packet_struct *p,
 			      const char *buf,
 			      size_t len);
-void process_lm_announce_request(struct subnet_record *subrec, struct packet_struct *p, const char *buf, int len);
+void process_lm_announce_request(struct subnet_record *subrec,
+				 struct packet_struct *p,
+				 const char *buf,
+				 size_t len);
 
 /* The following definitions come from nmbd/nmbd_incomingrequests.c  */
 

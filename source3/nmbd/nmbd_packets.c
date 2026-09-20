@@ -1168,6 +1168,8 @@ static void process_lanman_packet(struct packet_struct *p, const char *buf,int l
 	struct subnet_record *subrec = find_subnet_for_dgram_browse_packet(p);
 	char scope[64];
 	unstring src_name;
+	const char *payload = buf + 1;
+	size_t payload_len = len > 1 ? len - 1 : 0;
 
 	/* Drop the packet if it's a different NetBIOS scope, or the source is from one of our names. */
 
@@ -1188,10 +1190,16 @@ mismatch with our scope (%s).\n", inet_ntoa(p->ip), scope, lp_netbios_scope()));
 	switch (command) {
 		case ANN_HostAnnouncement:
 			debug_browse_data(buf, len);
-			process_lm_host_announce(subrec, p, buf+1, len > 1 ? len-1 : 0);
+			process_lm_host_announce(subrec,
+						 p,
+						 payload,
+						 payload_len);
 			break;
 		case ANN_AnnouncementRequest:
-			process_lm_announce_request(subrec, p, buf+1, len > 1 ? len-1 : 0);
+			process_lm_announce_request(subrec,
+						    p,
+						    payload,
+						    payload_len);
 			break;
 		default:
 			DEBUG(0,("process_lanman_packet: On subnet %s ignoring browse packet \
