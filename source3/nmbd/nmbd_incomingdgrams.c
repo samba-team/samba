@@ -526,17 +526,39 @@ void process_lm_host_announce(struct subnet_record *subrec,
 			      size_t len)
 {
 	struct dgram_packet *dgram = &p->packet.dgram;
-	uint32_t servertype = IVAL(buf,1);
-	int osmajor=CVAL(buf,5);           /* major version of node software */
-	int osminor=CVAL(buf,6);           /* minor version of node software */
-	int ttl = SVAL(buf,7);
+	uint32_t servertype;
+	int osmajor; /* major version of node software */
+	int osminor; /* minor version of node software */
+	int ttl;
 	unstring announce_name;
 	struct work_record *work;
 	struct server_record *servrec;
 	unstring work_name;
 	unstring source_name;
 	fstring comment;
-	char *s = get_safe_str_ptr(buf,len,discard_const_p(char, buf),9);
+	char *s = NULL;
+	size_t remaining;
+
+	/*
+	 * 1 byte (the high byte of the 2-byte command), 4 bytes server
+	 * type, 2 bytes OS version, 2 bytes periodicity = 9 bytes. The
+	 * NUL-terminated server name and comment follow, checked by
+	 * get_safe_str_ptr() and skip_string() below.
+	 */
+	if (len < 9) {
+		DBG_NOTICE("ignoring announce packet of length %zu (expected "
+			   "at least 9) from IP %s\n",
+			   len,
+			   inet_ntoa(p->ip));
+		goto done;
+	}
+
+	servertype = PULL_LE_U32(buf, 1);
+	osmajor = PULL_LE_U8(buf, 5);
+	osminor = PULL_LE_U8(buf, 6);
+	ttl = PULL_LE_U16(buf, 7);
+
+	s = get_safe_str_ptr(buf, len, discard_const_p(char, buf), 9);
 
 	if (!s) {
 		goto done;
@@ -545,7 +567,12 @@ void process_lm_host_announce(struct subnet_record *subrec,
 	if (!s) {
 		goto done;
 	}
-	pull_ascii(comment, s, sizeof(fstring), 43, STR_TERMINATE);
+	remaining = PTR_DIFF(buf + len, s);
+	pull_ascii(comment,
+		   s,
+		   sizeof(fstring),
+		   MIN(remaining, 43),
+		   STR_TERMINATE);
 
 	pull_ascii_nstring(announce_name,sizeof(announce_name),buf+9);
 	pull_ascii_nstring(source_name,sizeof(source_name),dgram->source_name.name);
