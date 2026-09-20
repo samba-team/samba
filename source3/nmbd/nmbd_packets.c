@@ -1073,6 +1073,8 @@ static void process_browse_packet(struct packet_struct *p, const char *buf,int l
 	struct subnet_record *subrec = find_subnet_for_dgram_browse_packet(p);
 	char scope[64];
 	unstring src_name;
+	const char *payload = buf + 1;
+	size_t payload_len = len > 0 ? len - 1 : 0;
 
 	/* Drop the packet if it's a different NetBIOS scope, or the source is from one of our names. */
 	pull_ascii(scope, dgram->dest_name.scope, 64, 64, STR_TERMINATE);
@@ -1092,27 +1094,39 @@ mismatch with our scope (%s).\n", inet_ntoa(p->ip), scope, lp_netbios_scope()));
 	switch (command) {
 		case ANN_HostAnnouncement:
 			debug_browse_data(buf, len);
-			process_host_announce(subrec, p, buf+1);
+			process_host_announce(subrec, p, payload, payload_len);
 			break;
 		case ANN_DomainAnnouncement:
 			debug_browse_data(buf, len);
-			process_workgroup_announce(subrec, p, buf+1);
+			process_workgroup_announce(subrec,
+						   p,
+						   payload,
+						   payload_len);
 			break;
 		case ANN_LocalMasterAnnouncement:
 			debug_browse_data(buf, len);
-			process_local_master_announce(subrec, p, buf+1);
+			process_local_master_announce(subrec,
+						      p,
+						      payload,
+						      payload_len);
 			break;
 		case ANN_AnnouncementRequest:
 			debug_browse_data(buf, len);
-			process_announce_request(subrec, p, buf+1);
+			process_announce_request(subrec,
+						 p,
+						 payload,
+						 payload_len);
 			break;
 		case ANN_Election:
 			debug_browse_data(buf, len);
-			process_election(subrec, p, buf+1);
+			process_election(subrec, p, payload, payload_len);
 			break;
 		case ANN_GetBackupListReq:
 			debug_browse_data(buf, len);
-			process_get_backup_list_request(subrec, p, buf+1);
+			process_get_backup_list_request(subrec,
+							p,
+							payload,
+							payload_len);
 			break;
 		case ANN_GetBackupListResp:
 			debug_browse_data(buf, len);
@@ -1122,14 +1136,17 @@ packet from %s IP %s\n", nmb_namestr(&dgram->source_name), inet_ntoa(p->ip)));
 			break;
 		case ANN_ResetBrowserState:
 			debug_browse_data(buf, len);
-			process_reset_browser(subrec, p, buf+1);
+			process_reset_browser(subrec, p, payload, payload_len);
 			break;
 		case ANN_MasterAnnouncement:
 			/* Master browser datagrams must be processed on the unicast subnet. */
 			subrec = unicast_subnet;
 
 			debug_browse_data(buf, len);
-			process_master_browser_announce(subrec, p, buf+1);
+			process_master_browser_announce(subrec,
+							p,
+							payload,
+							payload_len);
 			break;
 		case ANN_BecomeBackup:
 			/*

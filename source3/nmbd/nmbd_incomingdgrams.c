@@ -95,7 +95,10 @@ void tell_become_backup(void)
   Process an incoming host announcement packet.
 *******************************************************************/
 
-void process_host_announce(struct subnet_record *subrec, struct packet_struct *p, const char *buf)
+void process_host_announce(struct subnet_record *subrec,
+			   struct packet_struct *p,
+			   const char *buf,
+			   size_t len)
 {
 	struct dgram_packet *dgram = &p->packet.dgram;
 	int ttl = IVAL(buf,1)/1000;
@@ -194,7 +197,10 @@ done:
   Process an incoming WORKGROUP announcement packet.
 *******************************************************************/
 
-void process_workgroup_announce(struct subnet_record *subrec, struct packet_struct *p, const char *buf)
+void process_workgroup_announce(struct subnet_record *subrec,
+				struct packet_struct *p,
+				const char *buf,
+				size_t len)
 {
 	struct dgram_packet *dgram = &p->packet.dgram;
 	int ttl = IVAL(buf,1)/1000;
@@ -248,7 +254,10 @@ done:
   Process an incoming local master browser announcement packet.
 *******************************************************************/
 
-void process_local_master_announce(struct subnet_record *subrec, struct packet_struct *p, const char *buf)
+void process_local_master_announce(struct subnet_record *subrec,
+				   struct packet_struct *p,
+				   const char *buf,
+				   size_t len)
 {
 	struct dgram_packet *dgram = &p->packet.dgram;
 	int ttl = IVAL(buf,1)/1000;
@@ -372,7 +381,9 @@ done:
 ******************************************************************/
 
 void process_master_browser_announce(struct subnet_record *subrec,
-                                     struct packet_struct *p,const char *buf)
+				     struct packet_struct *p,
+				     const char *buf,
+				     size_t len)
 {
 	unstring local_master_name;
 	struct work_record *work;
@@ -644,7 +655,9 @@ static void send_backup_list_response(struct subnet_record *subrec,
 ********************************************************************/
 
 void process_get_backup_list_request(struct subnet_record *subrec,
-                                     struct packet_struct *p,const char *buf)
+				     struct packet_struct *p,
+				     const char *buf,
+				     size_t len)
 {
 	struct dgram_packet *dgram = &p->packet.dgram;
 	struct work_record *work;
@@ -725,7 +738,9 @@ done:
 ******************************************************************/
 
 void process_reset_browser(struct subnet_record *subrec,
-                                  struct packet_struct *p,const char *buf)
+			   struct packet_struct *p,
+			   const char *buf,
+			   size_t len)
 {
 	struct dgram_packet *dgram = &p->packet.dgram;
 	int state = CVAL(buf,0);
@@ -773,7 +788,10 @@ request from %s IP %s state=0x%X\n",
   announcement is needed soon.
 ******************************************************************/
 
-void process_announce_request(struct subnet_record *subrec, struct packet_struct *p, const char *buf)
+void process_announce_request(struct subnet_record *subrec,
+			      struct packet_struct *p,
+			      const char *buf,
+			      size_t len)
 {
 	struct dgram_packet *dgram = &p->packet.dgram;
 	struct work_record *work;
