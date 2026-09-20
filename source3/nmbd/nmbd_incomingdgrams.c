@@ -465,7 +465,20 @@ void process_master_browser_announce(struct subnet_record *subrec,
 	struct work_record *work;
 	struct browse_cache_record *browrec;
 
-	pull_ascii_nstring(local_master_name,sizeof(local_master_name),buf);
+	/* NUL-terminated local master browser name, at most 16 bytes. */
+	if (len < 1) {
+		DBG_NOTICE("ignoring announce packet of length %zu (expected "
+			   "at least 1) from IP %s\n",
+			   len,
+			   inet_ntoa(p->ip));
+		return;
+	}
+
+	pull_ascii(local_master_name,
+		   buf,
+		   sizeof(local_master_name),
+		   MIN(len, sizeof(nstring)),
+		   STR_TERMINATE);
 
 	DEBUG(3,("process_master_browser_announce: Local master announce from %s IP %s.\n",
 		local_master_name, inet_ntoa(p->ip)));
