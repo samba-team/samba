@@ -228,16 +228,42 @@ void process_workgroup_announce(struct subnet_record *subrec,
 				size_t len)
 {
 	struct dgram_packet *dgram = &p->packet.dgram;
-	int ttl = IVAL(buf,1)/1000;
+	int ttl;
 	unstring workgroup_announce_name;
-	unstring master_name;
-	uint32_t servertype = IVAL(buf,23);
+	unstring master_name = {};
+	uint32_t servertype;
 	struct work_record *work;
 	unstring source_name;
 	unstring dest_name;
 
+	/*
+	 * 1 byte update count, 4 bytes periodicity, 16 bytes workgroup
+	 * name, 2 bytes OS version, 4 bytes server type = 27 bytes.
+	 * Bytes 27-30 hold the browser version and the signature,
+	 * see send_announcement(), nmbd ignores them. The
+	 * NUL-terminated master browser name starts at offset 31
+	 * and may be missing.
+	 */
+	if (len < 27) {
+		DBG_NOTICE("ignoring announce packet of length %zu (expected "
+			   "at least 27) from IP %s\n",
+			   len,
+			   inet_ntoa(p->ip));
+		return;
+	}
+
+	ttl = PULL_LE_U32(buf, 1) / 1000;
+	servertype = PULL_LE_U32(buf, 23);
+
 	pull_ascii_nstring(workgroup_announce_name,sizeof(workgroup_announce_name),buf+5);
-	pull_ascii_nstring(master_name,sizeof(master_name),buf+31);
+	if (len > 31) {
+		/* len > 31, no underflow */
+		pull_ascii(master_name,
+			   buf + 31,
+			   sizeof(master_name),
+			   MIN(len - 31, sizeof(nstring)),
+			   STR_TERMINATE);
+	}
 	pull_ascii_nstring(source_name,sizeof(source_name),dgram->source_name.name);
 	pull_ascii_nstring(dest_name,sizeof(dest_name),dgram->dest_name.name);
 
