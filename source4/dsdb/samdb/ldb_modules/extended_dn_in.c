@@ -35,6 +35,7 @@
 #include <ldb_module.h>
 #include "dsdb/samdb/samdb.h"
 #include "dsdb/samdb/ldb_modules/util.h"
+#include "dsdb/samdb/ldb_modules/audit_util_proto.h"
 #include "lib/ldb-samba/ldb_matching_rules.h"
 
 #undef strncasecmp
@@ -193,6 +194,25 @@ static int extended_base_callback(struct ldb_request *req, struct ldb_reply *are
 			ldb_set_errstring(ldb_module_get_ctx(ac->module), str);
 			return ldb_module_done(ac->req, NULL, NULL,
 					       LDB_ERR_NO_SUCH_OBJECT);
+		}
+
+		if (ldb_dn_is_special(ac->basedn)) {
+			struct ldb_reply reply = {
+				.error = LDB_ERR_OPERATIONS_ERROR,
+			};
+
+			D_ERR("Access to special DN prevented (see "
+			      "https://bugzilla.samba.org/"
+			      "show_bug.cgi?id=16245): %s\n",
+			      dsdb_audit_operation_human_readable(
+				      req, ac->module, ac->req, &reply));
+
+			ldb_set_errstring(ldb_module_get_ctx(ac->module),
+					  "Invalid DN");
+			return ldb_module_done(ac->req,
+					       NULL,
+					       NULL,
+					       LDB_ERR_OPERATIONS_ERROR);
 		}
 
 		switch (ac->req->operation) {
