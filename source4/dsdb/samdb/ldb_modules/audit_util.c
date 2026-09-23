@@ -305,11 +305,13 @@ char *dsdb_audit_get_remote_host(struct ldb_context *ldb, TALLOC_CTX *mem_ctx)
  * Get a printable representation of the primary DN. The primary DN is the
  * DN of the object being added, deleted, modified or renamed.
  *
+ * @param talloc memory context
  * @param the ldb_request.
  *
  * @return a printable and linearized DN
  */
-const char* dsdb_audit_get_primary_dn(const struct ldb_request *request)
+const char *dsdb_audit_get_primary_dn(TALLOC_CTX *mem_ctx,
+				      const struct ldb_request *request)
 {
 	struct ldb_dn *dn = NULL;
 	switch (request->operation) {
@@ -336,6 +338,11 @@ const char* dsdb_audit_get_primary_dn(const struct ldb_request *request)
 	if (dn == NULL) {
 		return NULL;
 	}
+
+	if (ldb_dn_get_comp_num(dn) == 0) {
+		return ldb_dn_get_extended_linearized(mem_ctx, dn, 1);
+	}
+
 	return ldb_dn_get_linearized(dn);
 }
 
@@ -369,18 +376,32 @@ const struct ldb_message *dsdb_audit_get_message(
  * got a rename operation, for the non rename operations this function returns
  * NULL.
  *
+ * @param talloc memory context
  * @param request the ldb_request.
  *
  * @return the secondary dn in a printable and linearized form.
  */
-const char *dsdb_audit_get_secondary_dn(const struct ldb_request *request)
+const char *dsdb_audit_get_secondary_dn(TALLOC_CTX *mem_ctx,
+					const struct ldb_request *request)
 {
+	struct ldb_dn *dn = NULL;
 	switch (request->operation) {
 	case LDB_RENAME:
-		return ldb_dn_get_linearized(request->op.rename.newdn);
+		dn = request->op.rename.newdn;
+		break;
 	default:
+		dn = NULL;
+		break;
+	}
+	if (dn == NULL) {
 		return NULL;
 	}
+
+	if (ldb_dn_get_comp_num(dn) == 0) {
+		return ldb_dn_get_extended_linearized(mem_ctx, dn, 1);
+	}
+
+	return ldb_dn_get_linearized(dn);
 }
 
 /*
@@ -841,8 +862,8 @@ char *dsdb_audit_operation_human_readable(
 	}
 	timestamp = audit_get_timestamp(ctx);
 	op_name = dsdb_audit_get_operation_name(request);
-	dn = dsdb_audit_get_primary_dn(request);
-	new_dn = dsdb_audit_get_secondary_dn(request);
+	dn = dsdb_audit_get_primary_dn(ctx, request);
+	new_dn = dsdb_audit_get_secondary_dn(ctx, request);
 
 	message = dsdb_audit_get_message(request);
 
