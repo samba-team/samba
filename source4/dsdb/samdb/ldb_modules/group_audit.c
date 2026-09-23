@@ -478,7 +478,7 @@ static void log_primary_group_change(
 
 	TALLOC_CTX *ctx = talloc_new(NULL);
 
-	user = dsdb_audit_get_primary_dn(request);
+	user = dsdb_audit_get_primary_dn(ctx, request);
 	if (CHECK_DEBUGLVLC(DBGC_DSDB_GROUP_AUDIT, GROUP_LOG_LVL)) {
 		char *message = NULL;
 		message = audit_group_human_readable(
@@ -553,7 +553,7 @@ static void log_membership_change(struct ldb_module *module,
 			struct audit_context);
 
 	TALLOC_CTX *ctx = talloc_new(NULL);
-	group = dsdb_audit_get_primary_dn(request);
+	group = dsdb_audit_get_primary_dn(ctx, request);
 	if (CHECK_DEBUGLVLC(DBGC_DSDB_GROUP_AUDIT, GROUP_LOG_LVL)) {
 		char *message = NULL;
 		message = audit_group_human_readable(
@@ -902,7 +902,7 @@ static void log_new_user_added_to_primary_group(
 		group_type =
 		    ldb_msg_find_attr_as_uint(res->msgs[0], "groupType", 0);
 		event_id = get_add_member_event(group_type);
-		user = dsdb_audit_get_primary_dn(acc->request);
+		user = dsdb_audit_get_primary_dn(ctx, acc->request);
 		log_membership_change(
 		    acc->module, acc->request, "Added", user, event_id, status);
 	}

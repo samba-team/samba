@@ -281,6 +281,8 @@ static struct json_object operation_json(
 					struct audit_private);
 	int rc = 0;
 
+	TALLOC_CTX *ctx = talloc_new(NULL);
+
 	ldb = ldb_module_get_ctx(module);
 
 	remote = dsdb_audit_get_remote_address(ldb);
@@ -294,7 +296,7 @@ static struct json_object operation_json(
 		unique_session_token =
 			dsdb_audit_get_unique_session_token(module);
 	}
-	dn = dsdb_audit_get_primary_dn(request);
+	dn = dsdb_audit_get_primary_dn(ctx, request);
 	operation = dsdb_audit_get_operation_name(request);
 
 	audit = json_new_object();
@@ -374,6 +376,7 @@ static struct json_object operation_json(
 	if (rc != 0) {
 		goto failure;
 	}
+	TALLOC_FREE(ctx);
 	return wrapper;
 
 failure:
@@ -389,6 +392,7 @@ failure:
 	json_free(&audit);
 	json_free(&wrapper);
 	DBG_ERR("Unable to create ldb operation JSON audit message\n");
+	TALLOC_FREE(ctx);
 	return wrapper;
 }
 
@@ -544,11 +548,13 @@ static struct json_object password_change_json(
 	int rc = 0;
 	enum event_id_type event_id;
 
+	TALLOC_CTX *ctx = talloc_new(NULL);
+
 	ldb = ldb_module_get_ctx(module);
 
 	remote = dsdb_audit_get_remote_address(ldb);
 	sid = dsdb_audit_get_user_sid(module);
-	dn = dsdb_audit_get_primary_dn(request);
+	dn = dsdb_audit_get_primary_dn(ctx, request);
 	unique_session_token = dsdb_audit_get_unique_session_token(module);
 	if (auth_info_changed) {
 		action = "Auth info change";
@@ -620,6 +626,7 @@ static struct json_object password_change_json(
 		goto failure;
 	}
 
+	TALLOC_FREE(ctx);
 	return wrapper;
 failure:
 	/*
@@ -634,6 +641,7 @@ failure:
 	json_free(&wrapper);
 	json_free(&audit);
 	DBG_ERR("Unable to create password change JSON audit message\n");
+	TALLOC_FREE(ctx);
 	return wrapper;
 }
 
@@ -852,7 +860,7 @@ static char *password_change_human_readable(
 	} else {
 		action = get_password_action(request, reply);
 	}
-	dn = dsdb_audit_get_primary_dn(request);
+	dn = dsdb_audit_get_primary_dn(ctx, request);
 
 	log_entry = talloc_asprintf(
 		mem_ctx,
