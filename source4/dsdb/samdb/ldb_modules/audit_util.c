@@ -331,6 +331,9 @@ const char *dsdb_audit_get_primary_dn(TALLOC_CTX *mem_ctx,
 	case LDB_RENAME:
 		dn = request->op.rename.olddn;
 		break;
+	case LDB_SEARCH:
+		dn = request->op.search.base;
+		break;
 	default:
 		dn = NULL;
 		break;
