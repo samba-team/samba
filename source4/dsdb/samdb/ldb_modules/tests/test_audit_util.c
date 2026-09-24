@@ -941,7 +941,7 @@ static void test_dsdb_audit_get_primary_dn(void **state)
 
 	struct ldb_dn *dn = NULL;
 
-	const char * const DN = "dn=CN=USER,CN=Users,DC=SAMBA,DC=ORG";
+	const char * const DN = "CN=USER,CN=Users,DC=SAMBA,DC=ORG";
 	const char *s = NULL;
 
 	TALLOC_CTX *ctx = talloc_new(NULL);
@@ -1108,7 +1108,7 @@ static void test_dsdb_audit_get_secondary_dn(void **state)
 
 	struct ldb_dn *dn = NULL;
 
-	const char * const DN = "dn=CN=USER,CN=Users,DC=SAMBA,DC=ORG";
+	const char * const DN = "CN=USER,CN=Users,DC=SAMBA,DC=ORG";
 	const char *s = NULL;
 
 	TALLOC_CTX *ctx = talloc_new(NULL);
