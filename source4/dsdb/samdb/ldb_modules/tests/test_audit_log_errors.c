@@ -101,7 +101,7 @@ static void test_operation_json(void **state)
 	const char *const TRANSACTION = "7130cb06-2062-6a1b-409e-3514c26b1773";
 
 	struct ldb_dn *dn = NULL;
-	const char *const DN = "dn=CN=USER,CN=Users,DC=SAMBA,DC=ORG";
+	const char *const DN = "CN=USER,CN=Users,DC=SAMBA,DC=ORG";
 
 	struct ldb_message *msg = NULL;
 
@@ -239,7 +239,7 @@ static void test_password_change_json(void **state)
 	const char *const TRANSACTION = "7130cb06-2062-6a1b-409e-3514c26b1773";
 
 	struct ldb_dn *dn = NULL;
-	const char *const DN = "dn=CN=USER,CN=Users,DC=SAMBA,DC=ORG";
+	const char *const DN = "CN=USER,CN=Users,DC=SAMBA,DC=ORG";
 
 	struct ldb_message *msg = NULL;
 
@@ -524,7 +524,7 @@ static void test_replicated_update_json(void **state)
 	const char *const TRANSACTION = "7130cb06-2062-6a1b-409e-3514c26b1773";
 
 	struct ldb_dn *dn = NULL;
-	const char *const DN = "dn=CN=USER,CN=Users,DC=SAMBA,DC=ORG";
+	const char *const DN = "CN=USER,CN=Users,DC=SAMBA,DC=ORG";
 
 	struct GUID source_dsa_obj_guid;
 	const char *const SOURCE_DSA = "7130cb06-2062-6a1b-409e-3514c26b1793";

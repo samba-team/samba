@@ -413,7 +413,7 @@ static void test_operation_json(void **state)
 	const char *const TRANSACTION = "7130cb06-2062-6a1b-409e-3514c26b1773";
 
 	struct ldb_dn *dn = NULL;
-	const char *const DN = "dn=CN=USER,CN=Users,DC=SAMBA,DC=ORG";
+	const char *const DN = "CN=USER,CN=Users,DC=SAMBA,DC=ORG";
 
 	struct ldb_message *msg = NULL;
 
@@ -612,7 +612,7 @@ static void test_as_system_operation_json(void **state)
 	const char *const TRANSACTION = "7130cb06-2062-6a1b-409e-3514c26b1773";
 
 	struct ldb_dn *dn = NULL;
-	const char *const DN = "dn=CN=USER,CN=Users,DC=SAMBA,DC=ORG";
+	const char *const DN = "CN=USER,CN=Users,DC=SAMBA,DC=ORG";
 
 	struct ldb_message *msg = NULL;
 
@@ -905,7 +905,7 @@ static void test_password_change_json(void **state)
 	const char *const TRANSACTION = "7130cb06-2062-6a1b-409e-3514c26b1773";
 
 	struct ldb_dn *dn = NULL;
-	const char *const DN = "dn=CN=USER,CN=Users,DC=SAMBA,DC=ORG";
+	const char *const DN = "CN=USER,CN=Users,DC=SAMBA,DC=ORG";
 
 	struct ldb_message *msg = NULL;
 
@@ -1056,7 +1056,7 @@ static void test_kcl_change_json(void **state)
 	const char *const TRANSACTION = "7130cb06-2062-6a1b-409e-3514c26b1773";
 
 	struct ldb_dn *dn = NULL;
-	const char *const DN = "dn=CN=USER,CN=Users,DC=SAMBA,DC=ORG";
+	const char *const DN = "CN=USER,CN=Users,DC=SAMBA,DC=ORG";
 
 	struct ldb_message *msg = NULL;
 
@@ -1481,7 +1481,7 @@ static void test_replicated_update_json(void **state)
 	const char *const TRANSACTION = "7130cb06-2062-6a1b-409e-3514c26b1773";
 
 	struct ldb_dn *dn = NULL;
-	const char *const DN = "dn=CN=USER,CN=Users,DC=SAMBA,DC=ORG";
+	const char *const DN = "CN=USER,CN=Users,DC=SAMBA,DC=ORG";
 
 	struct GUID source_dsa_obj_guid;
 	const char *const SOURCE_DSA = "7130cb06-2062-6a1b-409e-3514c26b1793";
@@ -1693,7 +1693,7 @@ static void test_operation_hr(void **state)
 	const char *const TRANSACTION = "7130cb06-2062-6a1b-409e-3514c26b1773";
 
 	struct ldb_dn *dn = NULL;
-	const char *const DN = "dn=CN=USER,CN=Users,DC=SAMBA,DC=ORG";
+	const char *const DN = "CN=USER,CN=Users,DC=SAMBA,DC=ORG";
 
 	struct ldb_message *msg = NULL;
 
@@ -1752,7 +1752,7 @@ static void test_operation_hr(void **state)
 		"\\] status \\[Success\\] "
 		"remote host \\[ipv4:127.0.0.1:0\\] "
 		"SID \\[S-1-5-21-2470180966-3899876309-2637894779\\] "
-		"DN \\[dn=CN=USER,CN=Users,DC=SAMBA,DC=ORG\\] "
+		"DN \\[CN=USER,CN=Users,DC=SAMBA,DC=ORG\\] "
 		"attributes \\[attribute \\[the-value\\]\\]";
 
 	ret = regcomp(&regex, rs, 0);
@@ -1795,7 +1795,7 @@ static void test_as_system_operation_hr(void **state)
 	const char *const TRANSACTION = "7130cb06-2062-6a1b-409e-3514c26b1773";
 
 	struct ldb_dn *dn = NULL;
-	const char *const DN = "dn=CN=USER,CN=Users,DC=SAMBA,DC=ORG";
+	const char *const DN = "CN=USER,CN=Users,DC=SAMBA,DC=ORG";
 
 	struct ldb_message *msg = NULL;
 
@@ -1863,7 +1863,7 @@ static void test_as_system_operation_hr(void **state)
 		"\\] status \\[Success\\] "
 		"remote host \\[ipv4:127.0.0.1:0\\] "
 		"SID \\[S-1-5-21-2470180966-3899876309-2637894779\\] "
-		"DN \\[dn=CN=USER,CN=Users,DC=SAMBA,DC=ORG\\] "
+		"DN \\[CN=USER,CN=Users,DC=SAMBA,DC=ORG\\] "
 		"attributes \\[attribute \\[the-value\\]\\]";
 
 	ret = regcomp(&regex, rs, 0);
@@ -1953,7 +1953,7 @@ static void test_password_change_hr(void **state)
 	const char *const TRANSACTION = "7130cb06-2062-6a1b-409e-3514c26b1773";
 
 	struct ldb_dn *dn = NULL;
-	const char *const DN = "dn=CN=USER,CN=Users,DC=SAMBA,DC=ORG";
+	const char *const DN = "CN=USER,CN=Users,DC=SAMBA,DC=ORG";
 
 	struct ldb_message *msg = NULL;
 
@@ -2010,7 +2010,7 @@ static void test_password_change_hr(void **state)
 		"\\] status \\[Success\\] "
 		"remote host \\[ipv4:127.0.0.1:0\\] "
 		"SID \\[S-1-5-21-2470180966-3899876309-2637894779\\] "
-		"DN \\[dn=CN=USER,CN=Users,DC=SAMBA,DC=ORG\\]";
+		"DN \\[CN=USER,CN=Users,DC=SAMBA,DC=ORG\\]";
 
 	ret = regcomp(&regex, rs, 0);
 	assert_int_equal(0, ret);
@@ -2355,7 +2355,7 @@ static void test_replicated_update_hr(void **state)
 	const char *const TRANSACTION = "7130cb06-2062-6a1b-409e-3514c26b1773";
 
 	struct ldb_dn *dn = NULL;
-	const char *const DN = "dn=CN=USER,CN=Users,DC=SAMBA,DC=ORG";
+	const char *const DN = "CN=USER,CN=Users,DC=SAMBA,DC=ORG";
 
 	struct GUID source_dsa_obj_guid;
 	const char *const SOURCE_DSA = "7130cb06-2062-6a1b-409e-3514c26b1793";
@@ -2414,7 +2414,7 @@ static void test_replicated_update_hr(void **state)
 	rs = 	"at \\[[^[]*\\] "
 		"status \\[No such object\\] "
 		"error \\[The request is not supported.\\] "
-		"partition \\[dn=CN=USER,CN=Users,DC=SAMBA,DC=ORG\\] "
+		"partition \\[CN=USER,CN=Users,DC=SAMBA,DC=ORG\\] "
 		"objects \\[808\\] links \\[2910\\] "
 		"object \\[7130cb06-2062-6a1b-409e-3514c26b1793\\] "
 		"invocation \\[7130cb06-2062-6a1b-409e-3514c26b1893\\]";
