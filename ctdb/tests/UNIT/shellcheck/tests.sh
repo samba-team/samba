@@ -33,4 +33,10 @@ shellcheck_test -s bash \
 # Test scripts and stubs
 shellcheck_test -s sh \
 	"${CTDB_TEST_DIR}/UNIT/eventscripts/scripts/"* \
-	"${CTDB_TEST_DIR}/UNIT/eventscripts/stubs/"*
+	"${CTDB_TEST_DIR}/UNIT/eventscripts/stubs/"* \
+	"${CTDB_TEST_DIR}/UNIT/onnode/scripts/"* \
+	"${CTDB_TEST_DIR}/UNIT/onnode/stubs/"*
+
+# Tests
+shellcheck_test -s sh \
+	"${CTDB_TEST_DIR}/UNIT/onnode/"*.sh
