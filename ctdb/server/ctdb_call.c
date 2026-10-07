@@ -1078,12 +1078,18 @@ void ctdb_request_call(struct ctdb_context *ctdb, struct ctdb_req_header *hdr)
 
 	/* If this is the first request for delegation. bump rsn and set
 	 * the delegations flag
+	 *
+	 * Other nodes get copies of the record, and revoking the
+	 * delegations leaves them as normal copies with the data. Mark
+	 * the record as migrated with data, so that vacuuming deletes
+	 * those copies before it deletes ours.
 	 */
 	if ((c->flags & CTDB_WANT_READONLY)
 	&&  (c->callid == CTDB_FETCH_WITH_HEADER_FUNC)
 	&&  (!(header.flags & CTDB_REC_RO_HAVE_DELEGATIONS))) {
 		header.rsn     += 3;
 		header.flags   |= CTDB_REC_RO_HAVE_DELEGATIONS;
+		header.flags   |= CTDB_REC_FLAG_MIGRATED_WITH_DATA;
 		if (ctdb_ltdb_store(ctdb_db, call->key, &header, data) != 0) {
 			ctdb_fatal(ctdb, "Failed to store record with HAVE_DELEGATIONS set");
 		}
