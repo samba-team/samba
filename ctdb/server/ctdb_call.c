@@ -936,6 +936,8 @@ void ctdb_request_call(struct ctdb_context *ctdb, struct ctdb_req_header *hdr)
 	struct ctdb_db_context *ctdb_db;
 	int tmp_count, bucket;
 	bool revoking;
+	bool readonly;
+	bool delegate;
 
 	if (buf_len < req_call_header_len ||
 	    c->keylen > buf_len - req_call_header_len  ||
@@ -1076,6 +1078,19 @@ void ctdb_request_call(struct ctdb_context *ctdb, struct ctdb_req_header *hdr)
 		return;
 	}		
 
+	/*
+	 * Answer a read-only fetch with the record's header and data.
+	 * Hand out a read-only delegation, but not to ourselves: a
+	 * read-only call from this node, for example one resent after
+	 * a recovery made us dmaster, gets the record unchanged. If we
+	 * tracked ourselves, the next revoke would overwrite our own
+	 * record with UPDATE_RECORD, clearing HAVE_DELEGATIONS while
+	 * other nodes still hold read-only copies.
+	 */
+	readonly = (c->flags & CTDB_WANT_READONLY) &&
+		   (c->callid == CTDB_FETCH_WITH_HEADER_FUNC);
+	delegate = readonly && (c->hdr.srcnode != ctdb->pnn);
+
 	/* If this is the first request for delegation. bump rsn and set
 	 * the delegations flag
 	 *
@@ -1084,9 +1099,7 @@ void ctdb_request_call(struct ctdb_context *ctdb, struct ctdb_req_header *hdr)
 	 * the record as migrated with data, so that vacuuming deletes
 	 * those copies before it deletes ours.
 	 */
-	if ((c->flags & CTDB_WANT_READONLY)
-	&&  (c->callid == CTDB_FETCH_WITH_HEADER_FUNC)
-	&&  (!(header.flags & CTDB_REC_RO_HAVE_DELEGATIONS))) {
+	if (delegate && !(header.flags & CTDB_REC_RO_HAVE_DELEGATIONS)) {
 		header.rsn     += 3;
 		header.flags   |= CTDB_REC_RO_HAVE_DELEGATIONS;
 		header.flags   |= CTDB_REC_FLAG_MIGRATED_WITH_DATA;
@@ -1094,8 +1107,7 @@ void ctdb_request_call(struct ctdb_context *ctdb, struct ctdb_req_header *hdr)
 			ctdb_fatal(ctdb, "Failed to store record with HAVE_DELEGATIONS set");
 		}
 	}
-	if ((c->flags & CTDB_WANT_READONLY) 
-	&&  ((unsigned int)call->call_id == CTDB_FETCH_WITH_HEADER_FUNC)) {
+	if (delegate) {
 		TDB_DATA tdata;
 
 		tdata = tdb_fetch(ctdb_db->rottdb, call->key);
@@ -1106,7 +1118,8 @@ void ctdb_request_call(struct ctdb_context *ctdb, struct ctdb_req_header *hdr)
 			ctdb_fatal(ctdb, "Failed to store trackingdb data");
 		}
 		free(tdata.dptr);
-
+	}
+	if (readonly) {
 		ret = ctdb_ltdb_unlock(ctdb_db, call->key);
 		if (ret != 0) {
 			DEBUG(DEBUG_ERR,(__location__ " ctdb_ltdb_unlock() failed with error %d\n", ret));
@@ -1121,9 +1134,11 @@ void ctdb_request_call(struct ctdb_context *ctdb, struct ctdb_req_header *hdr)
 		r->hdr.generation = ctdb_db->generation;
 		r->status        = 0;
 		r->datalen       = data.dsize + sizeof(struct ctdb_ltdb_header);
-		header.rsn      -= 2;
-		header.flags   |= CTDB_REC_RO_HAVE_READONLY;
-		header.flags   &= ~CTDB_REC_RO_HAVE_DELEGATIONS;
+		if (delegate) {
+			header.rsn -= 2;
+			header.flags |= CTDB_REC_RO_HAVE_READONLY;
+			header.flags &= ~CTDB_REC_RO_HAVE_DELEGATIONS;
+		}
 		memcpy(&r->data[0], &header, sizeof(struct ctdb_ltdb_header));
 
 		if (data.dsize) {
@@ -1131,8 +1146,10 @@ void ctdb_request_call(struct ctdb_context *ctdb, struct ctdb_req_header *hdr)
 		}
 
 		ctdb_queue_packet(ctdb, &r->hdr);
-		CTDB_INCREMENT_STAT(ctdb, total_ro_delegations);
-		CTDB_INCREMENT_DB_STAT(ctdb_db, db_ro_delegations);
+		if (delegate) {
+			CTDB_INCREMENT_STAT(ctdb, total_ro_delegations);
+			CTDB_INCREMENT_DB_STAT(ctdb_db, db_ro_delegations);
+		}
 
 		talloc_free(r);
 		talloc_free(call);
