@@ -977,6 +977,47 @@ _failcount_common()
 	_failcount_warn_stamp="${script_state_dir}/${_counter}.last-warning"
 }
 
+# Set _warn_threshold and _unhealthy_threshold from thresholds
+_failcount_parse_thresholds()
+{
+	case "$1" in
+	*:*)
+		_warn_threshold="${1%:*}"
+		_unhealthy_threshold="${1#*:}"
+		;;
+	"")
+		_warn_threshold=1
+		_unhealthy_threshold=""
+		;;
+	*)
+		_warn_threshold="$1"
+		_unhealthy_threshold=""
+		;;
+	esac
+}
+
+# Exit with an error if _failcount has reached a valid
+# _unhealthy_threshold.  Output is only printed when the threshold is
+# first reached.
+_failcount_exit_if_unhealthy()
+{
+	_output="$1"
+
+	if [ "$_failcount" -lt "$_unhealthy_threshold" ]; then
+		return
+	fi
+
+	printf 'ERROR: %s: fail count %d >= threshold %d\n' \
+		"$_thing" \
+		"$_failcount" \
+		"$_unhealthy_threshold"
+	if [ "$_failcount" -eq "$_unhealthy_threshold" ] &&
+		[ -n "$_output" ]; then
+		echo "$_output"
+	fi
+	exit 1
+}
+
 case "$CTDB_PLATFORM_STYLE" in
 freebsd)
 	stat_mtime_seconds()
@@ -1050,35 +1091,10 @@ failcount_incr()
 	ctdb_counter_incr "$_counter"
 	_failcount=$(ctdb_counter_get "$_counter")
 
-	case "$_thresholds" in
-	*:*)
-		_warn_threshold="${_thresholds%:*}"
-		_unhealthy_threshold="${_thresholds#*:}"
-		;;
-	"")
-		_warn_threshold=1
-		_unhealthy_threshold=""
-		;;
-	*)
-		_warn_threshold="$_thresholds"
-		_unhealthy_threshold=""
-		;;
-	esac
+	_failcount_parse_thresholds "$_thresholds"
 
 	if _failcount_validate_threshold "$_unhealthy_threshold" "$_thing"; then
-		if [ "$_failcount" -ge "$_unhealthy_threshold" ]; then
-			printf 'ERROR: %s: fail count %d >= threshold %d\n' \
-				"$_thing" \
-				"$_failcount" \
-				"$_unhealthy_threshold"
-			# Only print output when reaching the
-			# unhealthy threshold
-			if [ "$_failcount" -eq "$_unhealthy_threshold" ] &&
-				[ -n "$_output" ]; then
-				echo "$_output"
-			fi
-			exit 1
-		fi
+		_failcount_exit_if_unhealthy "$_output"
 	fi
 
 	if _failcount_validate_threshold "$_warn_threshold" "$_thing"; then
@@ -1115,6 +1131,36 @@ failcount_incr()
 	if $_print_output; then
 		echo "$_output"
 	fi
+}
+
+# Report the current state without counting another failure.  This is
+# for a check that is not run on every monitor event, so that an
+# existing failure is still reported when the check is skipped.
+#
+# Exits with an error if the unhealthy threshold has been reached,
+# returns 1 if there are failures but the unhealthy threshold has not
+# been reached, returns 0 if there are no failures.
+failcount_recheck()
+{
+	_thing="$1"
+	_thresholds="$2"
+
+	_failcount_common "$_thing"
+
+	_failcount=$(ctdb_counter_get "$_counter")
+	if [ "$_failcount" -eq 0 ]; then
+		return 0
+	fi
+
+	_failcount_parse_thresholds "$_thresholds"
+
+	# An invalid threshold is warned about by failcount_incr()
+	if _failcount_validate_threshold \
+		"$_unhealthy_threshold" "$_thing" >/dev/null; then
+		_failcount_exit_if_unhealthy ""
+	fi
+
+	return 1
 }
 
 ########################################################
