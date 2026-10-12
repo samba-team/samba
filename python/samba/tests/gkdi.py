@@ -541,11 +541,7 @@ class GkdiBaseTest(TestCase):
         root_key_guid, root_key_dn = create_root_key(
             samdb,
             domain_dn,
-            current_nt_time=self.current_nt_time(
-                samdb,
-                # Allow for clock skew.
-                offset=timedelta_from_nt_time_delta(MAX_CLOCK_SKEW),
-            ),
+            current_nt_time=self.current_nt_time(samdb),
             use_start_time=use_start_time,
             hash_algorithm=hash_algorithm,
             guid=guid,
