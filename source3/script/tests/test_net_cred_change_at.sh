@@ -29,6 +29,14 @@ test_change_machine_secret_at() {
         $REPL_TARGET $DC_SERVER DC=samba,DC=example,DC=com
 }
 
+# ad_member_s3_join joins at localvampiredc, our machine account
+# might not have been replicated to localdc yet.
+testit "replicate machine account" \
+    $VALGRIND "$BINDIR/samba-tool" drs replicate \
+    -U"$DC_USERNAME%$DC_PASSWORD" \
+    localdc localvampiredc DC=samba,DC=example,DC=com ||
+    failed=$(("$failed" + 1))
+
 testit "change machine secret at" test_change_machine_secret_at || failed=$(("$failed" + 1))
 testit "validate secret" $VALGRIND "$BINDIR/net rpc testjoin" "$@" || failed=$(("$failed" + 1))
 
