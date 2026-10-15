@@ -3215,7 +3215,7 @@ static krb5_error_code samba_kdc_trust_message2entry(krb5_context context,
 
 	/* first work out the current kvno */
 	current_kvno = 0;
-	for (i=0; i < password_blob.count; i++) {
+	for (i=0; i < password_blob.current.count; i++) {
 		struct AuthenticationInformation *a =
 			&password_blob.current.array[i];
 
@@ -3232,7 +3232,7 @@ static krb5_error_code samba_kdc_trust_message2entry(krb5_context context,
 	} else {
 		previous_kvno = current_kvno - 1;
 	}
-	for (i=0; i < password_blob.count; i++) {
+	for (i=0; i < password_blob.previous.count; i++) {
 		struct AuthenticationInformation *a =
 			&password_blob.previous.array[i];
 
