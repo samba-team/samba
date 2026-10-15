@@ -95,5 +95,13 @@ static void winbindd_change_machine_acct_done(struct tevent_req *subreq)
 NTSTATUS winbindd_change_machine_acct_recv(struct tevent_req *req,
 					   struct winbindd_response *presp)
 {
-	return tevent_req_simple_recv_ntstatus(req);
+	NTSTATUS status = NT_STATUS_OK;
+	bool err;
+
+	err = tevent_req_is_nterror(req, &status);
+	if (err) {
+		set_auth_errors(presp, status);
+		return status;
+	}
+	return NT_STATUS_OK;
 }
