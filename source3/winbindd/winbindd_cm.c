@@ -1844,7 +1844,11 @@ static NTSTATUS cm_open_connection(struct winbindd_domain *domain,
 					  WINBINDD_FAILOVER_DC_CONNECTIVITY,
 					  result);
 
-		if (!retry) {
+		/*
+		 * Retrying is about failing over to another DC. With
+		 * a forced DC there is none.
+		 */
+		if (!retry || domain->force_dc) {
 			break;
 		}
 	}
