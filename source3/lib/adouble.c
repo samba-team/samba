@@ -2847,6 +2847,17 @@ bool adouble_buf_parse(const uint8_t *buf,
 			return false;
 		}
 
+		if (len == 0) {
+			/*
+			 * ad_entry_check_size() accepts empty entries
+			 * without checking off. Don't store a pointer
+			 * made from it, callers only check for NULL.
+			 * ad_get_entry() also returns NULL for empty
+			 * entries.
+			 */
+			continue;
+		}
+
 		if (ad->entries[id].data != NULL) {
 			/*
 			 * Duplicate id
@@ -2854,7 +2865,7 @@ bool adouble_buf_parse(const uint8_t *buf,
 			return false;
 		}
 
-		ad->entries[i] = (DATA_BLOB){
+		ad->entries[id] = (DATA_BLOB){
 			.data = discard_const_p(uint8_t, buf) + off,
 			.length = len,
 		};
