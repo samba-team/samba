@@ -496,7 +496,25 @@ int ndr_abi_main(const struct ndr_abi_table *table,
 	printf("# Lines starting with '#' and everything after '\\t#'\n");
 	printf("# are comments, they are not compared.\n");
 	printf("\n");
-	printf("%s", table->types);
+	for (i = 0; i < table->num_types; i++) {
+		const struct ndr_abi_type_line *l = &table->types[i];
+
+		printf("%s", l->prefix);
+		if (l->has_value) {
+			uint64_t v = l->value;
+
+			/*
+			 * C enum constants may be signed ints,
+			 * e.g. 0xFFFFFFFF is -1, so we only
+			 * use the bits of the NDR base type.
+			 */
+			if (l->digits > 0 && l->digits < 16) {
+				v &= (UINT64_C(1) << (l->digits * 4)) - 1;
+			}
+			printf("0x%0*" PRIx64 "%s", (int)l->digits, v, l->suffix);
+		}
+		printf("\n");
+	}
 
 	for (i = 0; i < table->num_samples; i++) {
 		const struct ndr_abi_sample *sample = &table->samples[i];
