@@ -50,6 +50,7 @@ ndr_abi_pidl_options='--includedir=%s' % os.path.join(bld.srcnode.abspath(), 'li
 # see librpc/ndr/ndr_abi.h
 bld.SAMBA_NDR_ABI('cluster_level', pidl_options=ndr_abi_pidl_options, deps='NDR_CLUSTER_LEVEL')
 bld.SAMBA_NDR_ABI('leases_db', pidl_options=ndr_abi_pidl_options, deps='NDR_LEASES_DB')
+bld.SAMBA_NDR_ABI('open_files', pidl_options=ndr_abi_pidl_options, deps='NDR_OPEN_FILES')
 
 bld.SAMBA3_SUBSYSTEM('NDR_SECRETS',
 	source='gen_ndr/ndr_secrets.c',
