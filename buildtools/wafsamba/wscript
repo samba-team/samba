@@ -382,6 +382,10 @@ def configure(conf):
     conf.env.ABI_CHECK = Options.options.ABI_CHECK or Options.options.developer
     if Options.options.ABI_CHECK_DISABLE:
         conf.env.ABI_CHECK = False
+    # The NDR wire format ABI checks (see librpc/ndr/ndr_abi.h)
+    # only run a binary, they neither need gdb nor have problems
+    # with coverage builds, so they are not disabled below.
+    conf.env.NDR_ABI_CHECK = conf.env.ABI_CHECK
     try:
         conf.find_program('gdb', mandatory=True)
     except:

@@ -25,6 +25,7 @@ def SAMBA_PIDL(bld, pname, source,
     # to map between the options and the resulting file names
     options_map = { '--header'            : '%s.h',
                     '--ndr-parser'        : 'ndr_%s.c ndr_%s.h',
+                    '--ndr-abi'           : 'ndr_%s_abi.c',
                     '--samba3-ndr-server' : 'srv_%s.c srv_%s.h',
                     '--samba3-ndr-client' : 'cli_%s.c cli_%s.h',
                     '--server'            : 'ndr_%s_s.c',
@@ -101,6 +102,35 @@ def SAMBA_PIDL(bld, pname, source,
     t.env.OUTPUTDIR = bld.bldnode.path_from(bld.srcnode) + '/' + bld.path.find_dir(output_dir).path_from(bld.srcnode)
 
     bld.add_manual_dependency(snode, pidl_src_nodes)
+
+    if '--ndr-abi' in options_list:
+        # The ABI description includes the types of imported IDL files,
+        # so it has to be generated again if one of them changes.
+        # Without an import scanner, depend on all IDL files pidl can
+        # import from: those next to the IDL file, in librpc/idl and in
+        # any --includedir.
+        idl_dirs = [snode.parent, bld.srcnode.find_dir('librpc/idl')]
+        for o in options_list:
+            if o.startswith('--includedir='):
+                d = bld.root.find_dir(o[len('--includedir='):])
+                if d is not None:
+                    idl_dirs.append(d)
+        try:
+            abi_inputs_cache = bld.pidl_abi_inputs_cache
+        except AttributeError:
+            abi_inputs_cache = bld.pidl_abi_inputs_cache = {}
+        abi_inputs = []
+        for d in idl_dirs:
+            key = d.abspath()
+            if key not in abi_inputs_cache:
+                abi_inputs_cache[key] = d.ant_glob('*.idl idl_types.h',
+                                                   flat=False)
+            for n in abi_inputs_cache[key]:
+                if n not in abi_inputs:
+                    abi_inputs.append(n)
+        abi_output = bld.path.find_or_declare(
+            os.path.join(output_dir, 'ndr_%s_abi.c' % bname))
+        bld.add_manual_dependency(abi_output, abi_inputs)
 
     if generate_tables and table_header_idx is not None:
         pidl_headers = LOCAL_CACHE(bld, 'PIDL_HEADERS')
