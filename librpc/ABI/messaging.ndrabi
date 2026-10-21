@@ -9,6 +9,13 @@
 root messaging_type
 root messaging_rec
 root messaging_reclog
+root messaging_hdr
+
+[flag(LIBNDR_FLAG_NOALIGN)] struct messaging_hdr align(8) {
+	struct:server_id dest
+	struct:server_id src
+	scalar:uint32 msg_type
+}
 
 struct messaging_rec align(8) {
 	scalar:uint32 msg_version
@@ -247,3 +254,21 @@ sample messaging_reclog@minimal length(12) {
 #	        num_recs                 : 0x00000000 (0)
 #	        recs: ARRAY(0)
 
+sample messaging_hdr length(52) {
+	[0000] 01 02 03 04 05 06 07 08  02 03 04 05 03 04 05 06
+	[0010] 04 05 06 07 08 09 0a 0b  05 06 07 08 09 0a 0b 0c
+	[0020] 06 07 08 09 07 08 09 0a  08 09 0a 0b 0c 0d 0e 0f
+	[0030] 09 0a 0b 0c
+}
+#	    messaging_hdr: struct messaging_hdr
+#	        dest: struct server_id
+#	            pid                      : 0x0807060504030201 (578437695752307201)
+#	            task_id                  : 0x05040302 (84148994)
+#	            vnn                      : 0x06050403 (100992003)
+#	            unique_id                : 0x0b0a090807060504 (795458214266537220)
+#	        src: struct server_id
+#	            pid                      : 0x0c0b0a0908070605 (867798387104613893)
+#	            task_id                  : 0x09080706 (151521030)
+#	            vnn                      : 0x0a090807 (168364039)
+#	            unique_id                : 0x0f0e0d0c0b0a0908 (1084818905618843912)
+#	        msg_type                 : 0x0c0b0a09 (202050057)
