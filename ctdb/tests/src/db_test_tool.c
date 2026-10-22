@@ -40,7 +40,6 @@
 #include "common/cmdline.h"
 #include "common/logging.h"
 #include "common/path.h"
-#include "common/event_script.h"
 #include "common/system_socket.h"
 
 #include "protocol/protocol.h"
