@@ -31,9 +31,9 @@
 
 #include "common/logging.h"
 #include "common/run_proc.h"
-#include "common/event_script.h"
+#include "event/event_script.h"
 
-#include "common/run_event.h"
+#include "event/run_event.h"
 
 /*
  * Utility functions
@@ -862,4 +862,3 @@ bool run_event_recv(struct tevent_req *req, int *perr,
 	}
 	return true;
 }
-

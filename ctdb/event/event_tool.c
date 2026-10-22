@@ -30,7 +30,7 @@
 #include "common/cmdline.h"
 #include "common/logging.h"
 #include "common/path.h"
-#include "common/event_script.h"
+#include "event/event_script.h"
 
 #include "event/event_protocol_api.h"
 #include "event/event.h"

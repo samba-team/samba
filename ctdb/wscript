@@ -450,7 +450,6 @@ def build(bld):
                                           '''cmdline.c
                                              comm.c
                                              db_hash.c
-                                             event_script.c
                                              hash_count.c
                                              logging.c
                                              path.c
@@ -459,7 +458,6 @@ def build(bld):
                                              pkt_write.c
                                              rb_tree.c
                                              reqid.c
-                                             run_event.c
                                              run_proc.c
                                              sock_client.c
                                              srvid.c
@@ -577,6 +575,13 @@ def build(bld):
                                           '''),
                         deps='ctdb-protocol-basic')
 
+    bld.SAMBA_SUBSYSTEM('ctdb-event-util',
+                        source=bld.SUBDIR('event',
+                                          '''event_script.c
+                                             run_event.c
+                                          '''),
+                        deps='ctdb-util samba-util talloc tevent replace')
+
     bld.SAMBA_LIBRARY('ctdb-event-client',
                       source='event/event_client.c',
                       deps='ctdb-event-protocol ctdb-util tevent talloc',
@@ -591,6 +596,7 @@ def build(bld):
                                           event_request.c
                                           '''),
                      deps='''ctdb-event-protocol
+                             ctdb-event-util
                              ctdb-conf
                              ctdb-server-util samba-util ctdb-util
                              talloc tevent replace popt''',
@@ -600,6 +606,7 @@ def build(bld):
                         source='event/event_tool.c',
                         cflags='-DCTDB_EVENT_TOOL',
                         deps='''ctdb-event-client ctdb-event-protocol
+                                ctdb-event-util
                                 ctdb-util samba-util talloc replace''',
                         install_path='${CTDB_HELPER_BINDIR}')
 

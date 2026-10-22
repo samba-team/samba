@@ -149,4 +149,3 @@ bool run_event_recv(struct tevent_req *req, int *perr,
 		    struct run_event_script_list **output);
 
 #endif /* __CTDB_RUN_EVENT_H__ */
-

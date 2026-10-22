@@ -28,7 +28,7 @@
 
 #include <assert.h>
 
-#include "common/event_script.c"
+#include "event/event_script.c"
 
 static void usage(const char *prog)
 {

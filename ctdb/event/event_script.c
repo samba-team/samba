@@ -25,7 +25,7 @@
 
 #include <talloc.h>
 
-#include "common/event_script.h"
+#include "event/event_script.h"
 
 static int script_filter(const struct dirent *de)
 {

@@ -23,7 +23,7 @@
 #include <talloc.h>
 #include <tevent.h>
 
-#include "common/run_event.h"
+#include "event/run_event.h"
 #include "common/sock_daemon.h"
 
 #include "event/event_protocol.h"
