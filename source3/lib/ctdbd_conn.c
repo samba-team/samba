@@ -1368,6 +1368,7 @@ int ctdbd_traverse(struct ctdbd_connection *conn, uint32_t db_id,
 		if (hdr->operation != CTDB_REQ_MESSAGE) {
 			DEBUG(0, ("Got operation %u, expected a message\n",
 				  (unsigned)hdr->operation));
+			TALLOC_FREE(hdr);
 			return EIO;
 		}
 
@@ -1376,6 +1377,7 @@ int ctdbd_traverse(struct ctdbd_connection *conn, uint32_t db_id,
 		if (m->datalen < sizeof(uint32_t) || m->datalen != d->length) {
 			DEBUG(0, ("Got invalid traverse data of length %d\n",
 				  (int)m->datalen));
+			TALLOC_FREE(hdr);
 			return EIO;
 		}
 
@@ -1386,12 +1388,15 @@ int ctdbd_traverse(struct ctdbd_connection *conn, uint32_t db_id,
 
 		if (key.dsize == 0 && data.dsize == 0) {
 			/* end of traverse */
+			TALLOC_FREE(hdr);
 			return 0;
 		}
 
 		if (fn != NULL) {
 			fn(key, data, private_data);
 		}
+
+		TALLOC_FREE(hdr);
 	}
 	return 0;
 }
