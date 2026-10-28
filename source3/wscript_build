@@ -202,6 +202,10 @@ bld.SAMBA3_LIBRARY('smbldaphelper',
                    enabled=bld.CONFIG_SET('HAVE_LDAP'),
                    private_library=True)
 
+bld.SAMBA3_SUBSYSTEM('SMBXSRV_GLOBAL_ID',
+                     source='smbd/smbXsrv_global_id.c',
+                     deps='samba-util')
+
 bld.SAMBA3_SUBSYSTEM('SERVER_MUTEX',
                      source='lib/server_mutex.c',
                      deps='talloc')
@@ -773,6 +777,7 @@ bld.SAMBA3_LIBRARY('smbd_base',
                         cli_spoolss
                         samba3-namearray
                         LIBTLS
+                        SMBXSRV_GLOBAL_ID
                    ''' +
                    bld.env['dmapi_lib'] +
                    bld.env['legacy_quota_libs'] +
