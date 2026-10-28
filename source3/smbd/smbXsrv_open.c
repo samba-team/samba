@@ -24,6 +24,7 @@
 #include "smbd/smbd.h"
 #include "smbd/globals.h"
 #include "smbXsrv_open.h"
+#include "smbXsrv_global_id.h"
 #include "dbwrap/dbwrap.h"
 #include "dbwrap/dbwrap_rbt.h"
 #include "dbwrap/dbwrap_open.h"
@@ -416,8 +417,10 @@ static NTSTATUS smbXsrv_open_global_store(
 }
 
 struct smbXsrv_open_global_allocate_state {
-	uint32_t id;
+	struct db_context *db;
 	struct smbXsrv_open_global *global;
+	uint32_t id;
+	bool removed_stale;
 	struct GUID stale_client_guid;
 	struct GUID stale_create_guid;
 	NTSTATUS status;
@@ -430,158 +433,134 @@ static void smbXsrv_open_global_allocate_fn(
 	struct smbXsrv_open_global *global = state->global;
 	struct smbXsrv_open_global *tmp_global = NULL;
 	TDB_DATA key = dbwrap_record_get_key(rec);
+	NTSTATUS status;
 
-	state->status = smbXsrv_open_global_verify_record(
-		key, oldval, talloc_tos(), &tmp_global);
+	status = smbXsrv_open_global_verify_record(key,
+						   oldval,
+						   talloc_tos(),
+						   &tmp_global);
 
-	if (NT_STATUS_EQUAL(state->status, NT_STATUS_NOT_FOUND)) {
-		/*
-		 * Found an empty slot
-		 */
-		global->open_global_id = state->id;
-		global->open_persistent_id = state->id;
+	/*
+	 * Unless we claim it below, try another id
+	 */
+	state->status = NT_STATUS_OBJECTID_EXISTS;
+	state->removed_stale = false;
 
-		state->status = smbXsrv_open_global_store(
-			rec, key, (TDB_DATA) { .dsize = 0, }, state->global);
-		if (!NT_STATUS_IS_OK(state->status)) {
-			DBG_WARNING("smbXsrv_open_global_store() for "
-				    "id %"PRIu32" failed: %s\n",
-				    state->id,
-				    nt_errstr(state->status));
-		}
-		return;
-	}
-
-	if (NT_STATUS_EQUAL(state->status, NT_STATUS_FATAL_APP_EXIT)) {
-		NTSTATUS status;
-
+	if (NT_STATUS_EQUAL(status, NT_STATUS_FATAL_APP_EXIT)) {
 		/* For the replay-cache record, see the caller */
 		state->stale_client_guid = tmp_global->client_guid;
 		state->stale_create_guid = tmp_global->create_guid;
-		TALLOC_FREE(tmp_global);
+	}
+	TALLOC_FREE(tmp_global);
 
+	if (NT_STATUS_EQUAL(status, NT_STATUS_FATAL_APP_EXIT)) {
 		/*
-		 * smbd crashed
+		 * smbd crashed. Only remove the record, don't reuse
+		 * its id right away.
 		 */
 		status = dbwrap_record_delete(rec);
 		if (!NT_STATUS_IS_OK(status)) {
 			DBG_WARNING("dbwrap_record_delete() failed "
-				    "for record %" PRIu32 ": %s, "
-				    "trying another id\n",
+				    "for record %" PRIu32 ": %s\n",
 				    state->id,
 				    nt_errstr(status));
-			state->status = NT_STATUS_RETRY;
 			return;
 		}
+		state->removed_stale = true;
 		return;
 	}
 
-	/* Found an existing record */
-	TALLOC_FREE(tmp_global);
-	state->status = NT_STATUS_RETRY;
+	if (!NT_STATUS_EQUAL(status, NT_STATUS_NOT_FOUND)) {
+		return;
+	}
+
+	/*
+	 * Found an empty slot
+	 */
+	global->open_global_id = state->id;
+	global->open_persistent_id = state->id;
+
+	state->status = smbXsrv_open_global_store(rec,
+						  key,
+						  tdb_null,
+						  state->global);
+	if (!NT_STATUS_IS_OK(state->status)) {
+		DBG_WARNING("smbXsrv_open_global_store() for "
+			    "id %" PRIu32 " failed: %s\n",
+			    state->id,
+			    nt_errstr(state->status));
+	}
+}
+
+static uint32_t smbXsrv_open_global_random_id(void *private_data)
+{
+	uint32_t id;
+
+	generate_nonce_buffer((uint8_t *)&id, sizeof(id));
+	return id;
+}
+
+static NTSTATUS smbXsrv_open_global_try_id(uint32_t id, void *private_data)
+{
+	struct smbXsrv_open_global_allocate_state *state = private_data;
+	struct smbXsrv_open_global_key_buf key_buf;
+	TDB_DATA key = smbXsrv_open_global_id_to_key(id, &key_buf);
+	NTSTATUS status;
+
+	state->id = id;
+
+	status = dbwrap_do_locked(state->db,
+				  key,
+				  smbXsrv_open_global_allocate_fn,
+				  state);
+	if (!NT_STATUS_IS_OK(status)) {
+		DBG_WARNING("dbwrap_do_locked() failed: %s\n",
+			    nt_errstr(status));
+		return NT_STATUS_INTERNAL_DB_ERROR;
+	}
+	if (state->removed_stale) {
+		bool no_create_guid;
+
+		no_create_guid = GUID_all_zero(&state->stale_create_guid);
+		if (!no_create_guid) {
+			/*
+			 * Like smbXsrv_open_cleanup(), remove the
+			 * replay-cache record of the open we just deleted,
+			 * it would point to a free or reused id. Not under
+			 * the record lock above, both records live in the
+			 * same db. A failure is logged and only leaves the
+			 * stale record behind, as before.
+			 */
+			(void)smbXsrv_replay_cleanup(
+				&state->stale_client_guid,
+				&state->stale_create_guid);
+		}
+	}
+
+	return state->status;
 }
 
 static NTSTATUS smbXsrv_open_global_allocate(
-	struct db_context *db, struct smbXsrv_open_global *global)
+	struct db_context *db,
+	struct smbXsrv_open_global *global)
 {
 	struct smbXsrv_open_global_allocate_state state = {
+		.db = db,
 		.global = global,
 	};
-	uint32_t i;
-	uint32_t last_free = 0;
-	const uint32_t min_tries = 3;
+	uint32_t id = 0;
+	NTSTATUS status;
 
-	/*
-	 * Here we just randomly try the whole 32-bit space
-	 *
-	 * We use just 32-bit, because we want to reuse the
-	 * ID for SRVSVC.
-	 */
-	for (i = 0; i < UINT32_MAX; i++) {
-		struct smbXsrv_open_global_key_buf key_buf;
-		TDB_DATA key;
-		NTSTATUS status;
-
-		if (i >= min_tries && last_free != 0) {
-			/*
-			 * Try the stale id once, someone else might have
-			 * taken it in the meantime
-			 */
-			state.id = last_free;
-			last_free = 0;
-		} else {
-			generate_nonce_buffer(
-				(uint8_t *)&state.id, sizeof(state.id));
-			state.id = MAX(state.id, 1);
-			state.id = MIN(state.id, UINT32_MAX-1);
-		}
-
-		key = smbXsrv_open_global_id_to_key(state.id, &key_buf);
-
-		status = dbwrap_do_locked(
-			db, key, smbXsrv_open_global_allocate_fn, &state);
-
-		if (!NT_STATUS_IS_OK(status)) {
-			DBG_WARNING("dbwrap_do_locked() failed: %s\n",
-				    nt_errstr(status));
-			return NT_STATUS_INTERNAL_DB_ERROR;
-		}
-
-		if (NT_STATUS_IS_OK(state.status)) {
-			/*
-			 * Found an empty slot, done.
-			 */
-			DBG_DEBUG("Found slot %"PRIu32"\n", state.id);
-			return NT_STATUS_OK;
-		}
-
-		if (NT_STATUS_EQUAL(state.status, NT_STATUS_FATAL_APP_EXIT)) {
-			bool no_create_guid;
-
-			no_create_guid = GUID_all_zero(
-				&state.stale_create_guid);
-			if (!no_create_guid) {
-				/*
-				 * Like smbXsrv_open_cleanup(), remove the
-				 * replay-cache record of the open we just
-				 * deleted, it would point to a free or
-				 * reused id. Not under the record lock
-				 * above, both records live in the same db.
-				 * A failure is logged and only leaves the
-				 * stale record behind, as before.
-				 */
-				(void)smbXsrv_replay_cleanup(
-					&state.stale_client_guid,
-					&state.stale_create_guid);
-			}
-
-			if ((i < min_tries) && (last_free == 0)) {
-				/*
-				 * Remember "id" as free but also try
-				 * others to not recycle ids too
-				 * quickly.
-				 */
-				last_free = state.id;
-			}
-			continue;
-		}
-
-		if (NT_STATUS_EQUAL(state.status, NT_STATUS_RETRY)) {
-			/*
-			 * Normal collision, try next
-			 */
-			DBG_DEBUG("Found record for id %"PRIu32"\n",
-				  state.id);
-			continue;
-		}
-
-		DBG_WARNING("smbXsrv_open_global_allocate_fn() failed: %s\n",
-			    nt_errstr(state.status));
-		return state.status;
+	status = smbXsrv_global_id_allocate(smbXsrv_open_global_random_id,
+					    smbXsrv_open_global_try_id,
+					    &state,
+					    &id);
+	if (!NT_STATUS_IS_OK(status)) {
+		return status;
 	}
 
-	/* should not be reached */
-	return NT_STATUS_INTERNAL_ERROR;
+	DBG_DEBUG("Found slot %" PRIu32 "\n", id);
+	return NT_STATUS_OK;
 }
 
 static int smbXsrv_open_destructor(struct smbXsrv_open *op)
