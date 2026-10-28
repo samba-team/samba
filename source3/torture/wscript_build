@@ -62,6 +62,7 @@ bld.SAMBA3_BINARY('smbtorture' + bld.env.suffix3,
                         test_readdir_timestamp.c
                         test_rpc_scale.c
                         test_tdb_validate.c
+                        test_smbxsrv_global_id.c
                         ''' + TORTURE3_ADDITIONAL_SOURCE,
                  deps='''
                       talloc
@@ -80,6 +81,7 @@ bld.SAMBA3_BINARY('smbtorture' + bld.env.suffix3,
                       util_sd
                       TDB_VALIDATE
                       nterr-string-to-code
+                      SMBXSRV_GLOBAL_ID
                       ''',
                  cflags='-DWINBINDD_SOCKET_DIR=\"%s\"' % bld.env.WINBINDD_SOCKET_DIR,
                  for_selftest=True)

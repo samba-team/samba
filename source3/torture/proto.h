@@ -167,6 +167,7 @@ bool run_dbwrap_watch3(int dummy);
 bool run_dbwrap_watch4(int dummy);
 bool run_dbwrap_watch5(int dummy);
 bool run_dbwrap_do_locked1(int dummy);
+bool run_smbxsrv_global_id(int dummy);
 bool run_dbwrap_per_rec_persistency(int dummy);
 bool run_idmap_tdb_common_test(int dummy);
 bool run_local_dbwrap_ctdb1(int dummy);

@@ -16316,6 +16316,10 @@ static struct {
 		.fn    = run_local_rbtree,
 	},
 	{
+		.name = "LOCAL-SMBXSRV-GLOBAL-ID",
+		.fn = run_smbxsrv_global_id,
+	},
+	{
 		.name  = "LOCAL-MEMCACHE",
 		.fn    = run_local_memcache,
 	},
