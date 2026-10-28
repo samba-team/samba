@@ -418,6 +418,8 @@ static NTSTATUS smbXsrv_open_global_store(
 struct smbXsrv_open_global_allocate_state {
 	uint32_t id;
 	struct smbXsrv_open_global *global;
+	struct GUID stale_client_guid;
+	struct GUID stale_create_guid;
 	NTSTATUS status;
 };
 
@@ -431,15 +433,6 @@ static void smbXsrv_open_global_allocate_fn(
 
 	state->status = smbXsrv_open_global_verify_record(
 		key, oldval, talloc_tos(), &tmp_global);
-
-	if (!NT_STATUS_EQUAL(state->status, NT_STATUS_NOT_FOUND)) {
-		/*
-		 * Found an existing record
-		 */
-		TALLOC_FREE(tmp_global);
-		state->status = NT_STATUS_RETRY;
-		return;
-	}
 
 	if (NT_STATUS_EQUAL(state->status, NT_STATUS_NOT_FOUND)) {
 		/*
@@ -462,6 +455,9 @@ static void smbXsrv_open_global_allocate_fn(
 	if (NT_STATUS_EQUAL(state->status, NT_STATUS_FATAL_APP_EXIT)) {
 		NTSTATUS status;
 
+		/* For the replay-cache record, see the caller */
+		state->stale_client_guid = tmp_global->client_guid;
+		state->stale_create_guid = tmp_global->create_guid;
 		TALLOC_FREE(tmp_global);
 
 		/*
@@ -470,14 +466,19 @@ static void smbXsrv_open_global_allocate_fn(
 		status = dbwrap_record_delete(rec);
 		if (!NT_STATUS_IS_OK(status)) {
 			DBG_WARNING("dbwrap_record_delete() failed "
-				    "for record %"PRIu32": %s\n",
+				    "for record %" PRIu32 ": %s, "
+				    "trying another id\n",
 				    state->id,
 				    nt_errstr(status));
-			state->status = NT_STATUS_INTERNAL_DB_CORRUPTION;
+			state->status = NT_STATUS_RETRY;
 			return;
 		}
 		return;
 	}
+
+	/* Found an existing record */
+	TALLOC_FREE(tmp_global);
+	state->status = NT_STATUS_RETRY;
 }
 
 static NTSTATUS smbXsrv_open_global_allocate(
@@ -502,7 +503,12 @@ static NTSTATUS smbXsrv_open_global_allocate(
 		NTSTATUS status;
 
 		if (i >= min_tries && last_free != 0) {
+			/*
+			 * Try the stale id once, someone else might have
+			 * taken it in the meantime
+			 */
 			state.id = last_free;
+			last_free = 0;
 		} else {
 			generate_nonce_buffer(
 				(uint8_t *)&state.id, sizeof(state.id));
@@ -530,6 +536,24 @@ static NTSTATUS smbXsrv_open_global_allocate(
 		}
 
 		if (NT_STATUS_EQUAL(state.status, NT_STATUS_FATAL_APP_EXIT)) {
+			bool no_create_guid;
+
+			no_create_guid = GUID_all_zero(
+				&state.stale_create_guid);
+			if (!no_create_guid) {
+				/*
+				 * Like smbXsrv_open_cleanup(), remove the
+				 * replay-cache record of the open we just
+				 * deleted, it would point to a free or
+				 * reused id. Not under the record lock
+				 * above, both records live in the same db.
+				 * A failure is logged and only leaves the
+				 * stale record behind, as before.
+				 */
+				(void)smbXsrv_replay_cleanup(
+					&state.stale_client_guid,
+					&state.stale_create_guid);
+			}
 
 			if ((i < min_tries) && (last_free == 0)) {
 				/*
