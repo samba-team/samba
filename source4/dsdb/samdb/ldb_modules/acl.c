@@ -650,6 +650,7 @@ static int acl_check_spn(TALLOC_CTX *mem_ctx,
 	const char *netbios_name;
 	const struct ldb_val *original_dns_host_name_val = NULL;
 	const struct ldb_val *dns_host_name_val = NULL;
+	const struct ldb_val *original_sam_account_name_val = NULL;
 	const struct ldb_val *sam_account_name_val = NULL;
 	struct GUID ntds;
 	char *ntds_guid = NULL;
@@ -768,17 +769,48 @@ static int acl_check_spn(TALLOC_CTX *mem_ctx,
 	userAccountControl = ldb_msg_find_attr_as_uint(search_res, "userAccountControl", 0);
 
 	if (req->operation == LDB_MODIFY) {
-		sam_account_name_val = ldb_msg_find_ldb_val(search_res, "sAMAccountName");
+		original_sam_account_name_val = ldb_msg_find_ldb_val(
+			search_res, "sAMAccountName");
 	}
 
 	ret = dsdb_msg_get_single_value(msg,
 					"sAMAccountName",
-					sam_account_name_val,
+					original_sam_account_name_val,
 					&sam_account_name_val,
 					req->operation);
 	if (ret != LDB_SUCCESS) {
 		talloc_free(tmp_ctx);
 		return ret;
+	}
+	if (sam_account_name_val == NULL) {
+		if (original_sam_account_name_val != NULL) {
+			/*
+			 * The request removes the mandatory
+			 * sAMAccountName. That is illegal and is
+			 * rejected later: by the access check on the
+			 * sAMAccountName element in this module, by
+			 * samldb or by objectclass_attrs
+			 * (LDB_ERR_UNWILLING_TO_PERFORM, as Windows
+			 * does).
+			 */
+			talloc_free(tmp_ctx);
+			return LDB_SUCCESS;
+		}
+
+		/*
+		 * An add without a sAMAccountName (samldb would only
+		 * generate one after us). Validated SPN only applies
+		 * to classes that must have a sAMAccountName, so an
+		 * existing object should never lack one. Either way
+		 * there is nothing to validate the SPN against.
+		 */
+		ldb_asprintf_errstring(ldb,
+				       "acl: cannot validate "
+				       "servicePrincipalName of %s "
+				       "without a sAMAccountName",
+				       ldb_dn_get_linearized(msg->dn));
+		talloc_free(tmp_ctx);
+		return LDB_ERR_CONSTRAINT_VIOLATION;
 	}
 
 	ret = dsdb_module_search(module, tmp_ctx,
