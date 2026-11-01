@@ -695,6 +695,131 @@ class AclAddTests(AclTests):
         except LdbError as err:
             self.fail(err)
 
+    def _setup_add_validated_write(self, validated_write):
+        '''Allow the regular user to create computers in an OU, with
+        Validated Write (but not Write Property) on the given
+        attribute.
+        '''
+
+        self.assert_top_ou_deleted()
+        ou_dn = f'{self.ou1},{self.base_dn}'
+        self.ldb_owner.create_ou(ou_dn)
+
+        user_sid = self.sd_utils.get_object_sid(
+            self.get_user_dn(self.regular_user))
+        self.sd_utils.dacl_add_ace(
+            ou_dn,
+            f'(OA;CI;CC;{samba.dsdb.DS_GUID_SCHEMA_CLASS_COMPUTER};;{user_sid})')
+        # Grant Validated Write, but not Write Property.
+        self.sd_utils.dacl_add_ace(
+            ou_dn,
+            f'(OA;CI;SW;{validated_write};;{user_sid})')
+
+        account_name = 'test_computer1'
+        dn = f'CN={account_name},{ou_dn}'
+
+        return account_name, ou_dn, dn
+
+    def _test_add_validated_write_no_account_name(self,
+                                                  attr,
+                                                  value,
+                                                  validated_write):
+        '''Add a computer with dNSHostName or servicePrincipalName
+        using validated write, but without a sAMAccountName.
+
+        With AttributeAuthorizationOnLDAPAdd set, the attribute is
+        validated against the sAMAccountName in the add request. There
+        is none, so the request must be rejected instead of
+        dereferencing a NULL pointer.
+        '''
+
+        account_name, ou_dn, dn = self._setup_add_validated_write(
+            validated_write)
+
+        value = value.format(account_name=account_name,
+                             domain=self.ldb_user.domain_dns_name())
+        try:
+            self.ldb_user.add({
+                'dn': dn,
+                'objectclass': 'computer',
+                attr: value,
+            })
+        except LdbError as err:
+            num, estr = err.args
+            self.assertEqual(ERR_CONSTRAINT_VIOLATION, num, estr)
+            # The acl module rejected the attribute.
+            self.assertIn('cannot be created with', estr)
+        else:
+            self.fail('add without sAMAccountName unexpectedly succeeded')
+
+        # The account must not have been created.
+        res = self.ldb_admin.search(ou_dn,
+                                    scope=SCOPE_ONELEVEL,
+                                    expression=f'(cn={account_name})')
+        self.assertEqual(0, len(res))
+
+    def _test_add_validated_write_account_name(self,
+                                               attr,
+                                               value,
+                                               validated_write):
+        '''Add a computer with dNSHostName or servicePrincipalName
+        using validated write, together with a matching
+        sAMAccountName.
+
+        This is the counterpart of
+        _test_add_validated_write_no_account_name(): with a
+        sAMAccountName to validate against, the add must succeed.
+        '''
+
+        account_name, ou_dn, dn = self._setup_add_validated_write(
+            validated_write)
+
+        value = value.format(account_name=account_name,
+                             domain=self.ldb_user.domain_dns_name())
+        try:
+            self.ldb_user.add({
+                'dn': dn,
+                'objectclass': 'computer',
+                'sAMAccountName': f'{account_name}$',
+                attr: value,
+            })
+        except LdbError as err:
+            self.fail(err)
+
+        res = self.ldb_admin.search(dn,
+                                    scope=SCOPE_BASE,
+                                    attrs=[attr])
+        self.assertEqual(1, len(res))
+        self.assertEqual([value], [str(v) for v in res[0][attr]])
+
+    def test_add_computer_dns_host_name_no_account_name(self):
+        '''Show that adding a computer with dNSHostName via validated write and no sAMAccountName is rejected'''
+        self._test_add_validated_write_no_account_name(
+            'dNSHostName',
+            '{account_name}.{domain}',
+            security.GUID_DRS_DNS_HOST_NAME)
+
+    def test_add_computer_spn_no_account_name(self):
+        '''Show that adding a computer with an SPN via validated write and no sAMAccountName is rejected'''
+        self._test_add_validated_write_no_account_name(
+            'servicePrincipalName',
+            'host/{account_name}',
+            security.GUID_DRS_VALIDATE_SPN)
+
+    def test_add_computer_dns_host_name_account_name(self):
+        '''Show that adding a computer with dNSHostName via validated write and a matching sAMAccountName is allowed'''
+        self._test_add_validated_write_account_name(
+            'dNSHostName',
+            '{account_name}.{domain}',
+            security.GUID_DRS_DNS_HOST_NAME)
+
+    def test_add_computer_spn_account_name(self):
+        '''Show that adding a computer with an SPN via validated write and a matching sAMAccountName is allowed'''
+        self._test_add_validated_write_account_name(
+            'servicePrincipalName',
+            'host/{account_name}',
+            security.GUID_DRS_VALIDATE_SPN)
+
     def test_add_non_computer(self):
         '''Show that adding a non-computer object with an optional attribute is allowed'''
 
@@ -3791,6 +3916,316 @@ Member: CN=test_modify_user2,CN=Users,""" + self.base_dn
             self.ldb_user.modify(m)
         except LdbError:
             self.fail()
+
+    def _create_validated_write_account(self,
+                                        validated_write=None,
+                                        as_creator=False,
+                                        as_self=False):
+        '''Create a computer account, and return its name, its DN and
+        a connection with Validated Write (but not Write Property) on
+        its dNSHostName and/or servicePrincipalName.
+
+        The right comes from an explicit ACE (validated_write), from
+        the CREATOR OWNER ACEs (as_creator) or from the PRINCIPAL SELF
+        ACEs (as_self) in the default security descriptor of the
+        computer class.
+        '''
+
+        ou_dn = f'OU=test_modify_ou1,{self.base_dn}'
+
+        account_name = 'test_mod_hostname'
+        dn = f'CN={account_name},{ou_dn}'
+
+        self.ldb_admin.create_ou(ou_dn)
+
+        if validated_write is not None:
+            # Grant Validated Write, but not Write Property.
+            mod = f'(OA;CI;SW;{validated_write};;{self.user_sid})'
+            self.sd_utils.dacl_add_ace(ou_dn, mod)
+
+        account = {
+            'dn': dn,
+            'objectClass': 'computer',
+            'sAMAccountName': f'{account_name}$',
+        }
+
+        if as_creator:
+            # The creator gets Validated Write on dNSHostName and
+            # servicePrincipalName (and Write Property on
+            # sAMAccountName) from the CREATOR OWNER ACEs in the
+            # default security descriptor of the computer class.
+            mod = (f'(OA;CI;CC;{samba.dsdb.DS_GUID_SCHEMA_CLASS_COMPUTER};;'
+                   f'{self.user_sid})')
+            self.sd_utils.dacl_add_ace(ou_dn, mod)
+
+            self.ldb_user.add(account)
+            samdb = self.ldb_user
+        elif as_self:
+            # The computer account gets Validated Write on its own
+            # dNSHostName and servicePrincipalName from the PRINCIPAL
+            # SELF ACEs in the default security descriptor of the
+            # computer class.
+            account_pass = 'samba123@'
+            account['userAccountControl'] = str(
+                samba.dsdb.UF_WORKSTATION_TRUST_ACCOUNT)
+            account['unicodePwd'] = f'"{account_pass}"'.encode('utf-16-le')
+
+            self.ldb_admin.add(account)
+            samdb = self.get_ldb_connection(f'{account_name}$',
+                                            account_pass)
+        else:
+            self.ldb_admin.add(account)
+            samdb = self.ldb_user
+
+        return account_name, dn, samdb
+
+    def _test_modify_validated_write_no_account_name(self,
+                                                     attr,
+                                                     flag,
+                                                     value,
+                                                     account_name_flag,
+                                                     expected_error,
+                                                     account_name_first=False,
+                                                     **kwargs):
+        '''Modify dNSHostName or servicePrincipalName with validated
+        write, while the same request removes sAMAccountName.
+
+        Normally the validated write element comes first, so the acl
+        module validates it before it access checks the
+        sAMAccountName element. The validation then finds no
+        sAMAccountName to compare the new value against. It must not
+        dereference a NULL pointer, but leave the request to be
+        rejected later: by the access check on the sAMAccountName
+        element (ERR_INSUFFICIENT_ACCESS_RIGHTS) or, if the caller may
+        write sAMAccountName, by samldb (ERR_UNWILLING_TO_PERFORM, as
+        on Windows).
+
+        With account_name_first, the sAMAccountName element comes
+        first. That only gets as far as the validation if the caller
+        may write sAMAccountName, as its creator may.
+        '''
+
+        account_name, dn, samdb = self._create_validated_write_account(
+            **kwargs)
+
+        value = value.format(account_name=account_name,
+                             domain=samdb.domain_dns_name())
+
+        validated_el = MessageElement(value, flag, attr)
+        account_name_el = MessageElement([],
+                                         account_name_flag,
+                                         'sAMAccountName')
+
+        m = Message(Dn(samdb, dn))
+        if account_name_first:
+            m['0'] = account_name_el
+            m['1'] = validated_el
+        else:
+            m['0'] = validated_el
+            m['1'] = account_name_el
+        try:
+            samdb.modify(m)
+        except LdbError as err:
+            num, estr = err.args
+            self.assertEqual(expected_error, num, estr)
+        else:
+            self.fail('modify removing sAMAccountName unexpectedly succeeded')
+
+        # The account must still have its original sAMAccountName.
+        res = self.ldb_admin.search(dn,
+                                    scope=SCOPE_BASE,
+                                    attrs=['sAMAccountName'])
+        self.assertEqual(1, len(res))
+        self.assertEqual(f'{account_name}$',
+                         str(res[0]['sAMAccountName'][0]))
+
+    def _test_modify_validated_write_own_account(self,
+                                                 attr,
+                                                 flag,
+                                                 value,
+                                                 **kwargs):
+        '''Modify dNSHostName or servicePrincipalName with validated
+        write, leaving sAMAccountName alone.
+
+        This is the counterpart of
+        _test_modify_validated_write_no_account_name(): the value
+        matches the sAMAccountName, so the modify must succeed.
+        '''
+
+        account_name, dn, samdb = self._create_validated_write_account(
+            **kwargs)
+
+        value = value.format(account_name=account_name,
+                             domain=samdb.domain_dns_name())
+
+        m = Message(Dn(samdb, dn))
+        m[attr] = MessageElement(value, flag, attr)
+        try:
+            samdb.modify(m)
+        except LdbError as err:
+            self.fail(err)
+
+        res = self.ldb_admin.search(dn,
+                                    scope=SCOPE_BASE,
+                                    attrs=[attr])
+        self.assertEqual(1, len(res))
+        self.assertIn(value, [str(v) for v in res[0][attr]])
+
+    def test_modify_dns_host_name_delete_account_name(self):
+        '''Test modifying dNSHostName with validated write while deleting sAMAccountName'''
+        self._test_modify_validated_write_no_account_name(
+            'dNSHostName',
+            FLAG_MOD_REPLACE,
+            '{account_name}.{domain}',
+            FLAG_MOD_DELETE,
+            ERR_INSUFFICIENT_ACCESS_RIGHTS,
+            validated_write=security.GUID_DRS_DNS_HOST_NAME)
+
+    def test_modify_dns_host_name_replace_account_name_empty(self):
+        '''Test modifying dNSHostName with validated write while replacing sAMAccountName with no value'''
+        self._test_modify_validated_write_no_account_name(
+            'dNSHostName',
+            FLAG_MOD_REPLACE,
+            '{account_name}.{domain}',
+            FLAG_MOD_REPLACE,
+            ERR_INSUFFICIENT_ACCESS_RIGHTS,
+            validated_write=security.GUID_DRS_DNS_HOST_NAME)
+
+    def test_modify_dns_host_name_delete_account_name_creator(self):
+        '''Test modifying dNSHostName as the creator of the account while deleting sAMAccountName'''
+        self._test_modify_validated_write_no_account_name(
+            'dNSHostName',
+            FLAG_MOD_REPLACE,
+            '{account_name}.{domain}',
+            FLAG_MOD_DELETE,
+            ERR_UNWILLING_TO_PERFORM,
+            as_creator=True)
+
+    def test_modify_dns_host_name_delete_account_name_self(self):
+        '''Test modifying dNSHostName as the account itself while deleting sAMAccountName'''
+        self._test_modify_validated_write_no_account_name(
+            'dNSHostName',
+            FLAG_MOD_REPLACE,
+            '{account_name}.{domain}',
+            FLAG_MOD_DELETE,
+            ERR_INSUFFICIENT_ACCESS_RIGHTS,
+            as_self=True)
+
+    def test_modify_spn_delete_account_name(self):
+        '''Test adding an SPN with validated write while deleting sAMAccountName'''
+        self._test_modify_validated_write_no_account_name(
+            'servicePrincipalName',
+            FLAG_MOD_ADD,
+            'host/{account_name}',
+            FLAG_MOD_DELETE,
+            ERR_INSUFFICIENT_ACCESS_RIGHTS,
+            validated_write=security.GUID_DRS_VALIDATE_SPN)
+
+    def test_modify_spn_replace_account_name_empty(self):
+        '''Test adding an SPN with validated write while replacing sAMAccountName with no value'''
+        self._test_modify_validated_write_no_account_name(
+            'servicePrincipalName',
+            FLAG_MOD_ADD,
+            'host/{account_name}',
+            FLAG_MOD_REPLACE,
+            ERR_INSUFFICIENT_ACCESS_RIGHTS,
+            validated_write=security.GUID_DRS_VALIDATE_SPN)
+
+    def test_modify_spn_delete_account_name_self(self):
+        '''Test adding an SPN as the account itself while deleting sAMAccountName'''
+        self._test_modify_validated_write_no_account_name(
+            'servicePrincipalName',
+            FLAG_MOD_ADD,
+            'host/{account_name}',
+            FLAG_MOD_DELETE,
+            ERR_INSUFFICIENT_ACCESS_RIGHTS,
+            as_self=True)
+
+    def test_modify_dns_host_name_delete_account_name_first_creator(self):
+        '''Test deleting sAMAccountName and then modifying dNSHostName as the creator of the account'''
+        # The creator may write sAMAccountName, so the order of the
+        # elements does not protect against reaching the validation.
+        self._test_modify_validated_write_no_account_name(
+            'dNSHostName',
+            FLAG_MOD_REPLACE,
+            '{account_name}.{domain}',
+            FLAG_MOD_DELETE,
+            ERR_UNWILLING_TO_PERFORM,
+            account_name_first=True,
+            as_creator=True)
+
+    def test_modify_dns_host_name_creator(self):
+        '''Test modifying dNSHostName as the creator of the account'''
+        self._test_modify_validated_write_own_account(
+            'dNSHostName',
+            FLAG_MOD_REPLACE,
+            '{account_name}.{domain}',
+            as_creator=True)
+
+    def test_modify_dns_host_name_self(self):
+        '''Test modifying dNSHostName as the account itself'''
+        self._test_modify_validated_write_own_account(
+            'dNSHostName',
+            FLAG_MOD_REPLACE,
+            '{account_name}.{domain}',
+            as_self=True)
+
+    def test_modify_spn_creator(self):
+        '''Test adding an SPN as the creator of the account'''
+        self._test_modify_validated_write_own_account(
+            'servicePrincipalName',
+            FLAG_MOD_ADD,
+            'host/{account_name}',
+            as_creator=True)
+
+    def test_modify_spn_self(self):
+        '''Test adding an SPN as the account itself'''
+        self._test_modify_validated_write_own_account(
+            'servicePrincipalName',
+            FLAG_MOD_ADD,
+            'host/{account_name}',
+            as_self=True)
+
+    def test_modify_dns_host_name_replace_then_delete_account_name_creator(self):
+        '''Test modifying dNSHostName as the creator of the account while replacing and then deleting sAMAccountName'''
+
+        # The sAMAccountName elements leave no value behind, so the
+        # validation of dNSHostName has nothing to check against and
+        # leaves the request to later modules. samldb only looks at
+        # the replaced value and accepts it, so this relies on
+        # objectclass_attrs, which sees that the stored record lost
+        # its sAMAccountName.
+        account_name, dn, samdb = self._create_validated_write_account(
+            as_creator=True)
+
+        new_host_name = f'other-host.{samdb.domain_dns_name()}'
+
+        m = Message(Dn(samdb, dn))
+        m['0'] = MessageElement(new_host_name,
+                                FLAG_MOD_REPLACE,
+                                'dNSHostName')
+        m['1'] = MessageElement('renamed$',
+                                FLAG_MOD_REPLACE,
+                                'sAMAccountName')
+        m['2'] = MessageElement([],
+                                FLAG_MOD_DELETE,
+                                'sAMAccountName')
+        try:
+            samdb.modify(m)
+        except LdbError as err:
+            num, estr = err.args
+            self.assertEqual(ERR_UNWILLING_TO_PERFORM, num, estr)
+        else:
+            self.fail('modify removing sAMAccountName unexpectedly succeeded')
+
+        # Nothing of the request must have been applied.
+        res = self.ldb_admin.search(dn,
+                                    scope=SCOPE_BASE,
+                                    attrs=['sAMAccountName', 'dNSHostName'])
+        self.assertEqual(1, len(res))
+        self.assertEqual(f'{account_name}$',
+                         str(res[0]['sAMAccountName'][0]))
+        self.assertNotIn('dNSHostName', res[0])
 
 
 class AclSearchTests(AclTests):
