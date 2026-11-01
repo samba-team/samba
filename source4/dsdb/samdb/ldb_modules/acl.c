@@ -891,6 +891,7 @@ static int acl_check_dns_host_name(TALLOC_CTX *mem_ctx,
 	size_t account_name_len;
 	const struct ldb_message *msg = NULL;
 	const struct ldb_message *search_res = NULL;
+	const struct ldb_val *original_samAccountName = NULL;
 	const struct ldb_val *samAccountName = NULL;
 	const struct ldb_val *dnsHostName = NULL;
 	const struct dsdb_class *computer_objectclass = NULL;
@@ -1035,17 +1036,49 @@ static int acl_check_dns_host_name(TALLOC_CTX *mem_ctx,
 	}
 
 	if (req->operation == LDB_MODIFY) {
-		samAccountName = ldb_msg_find_ldb_val(search_res, "sAMAccountName");
+		original_samAccountName = ldb_msg_find_ldb_val(search_res,
+							       "sAMAccountName");
 	}
 
 	ret = dsdb_msg_get_single_value(msg,
 					"sAMAccountName",
-					samAccountName,
+					original_samAccountName,
 					&samAccountName,
 					req->operation);
 	if (ret != LDB_SUCCESS) {
 		talloc_free(tmp_ctx);
 		return ret;
+	}
+	if (samAccountName == NULL) {
+		if (original_samAccountName != NULL) {
+			/*
+			 * The request removes the mandatory
+			 * sAMAccountName. That is illegal and is
+			 * rejected later: by the access check on the
+			 * sAMAccountName element in this module, by
+			 * samldb or by objectclass_attrs
+			 * (LDB_ERR_UNWILLING_TO_PERFORM, as Windows
+			 * does).
+			 */
+			talloc_free(tmp_ctx);
+			return LDB_SUCCESS;
+		}
+
+		/*
+		 * An add without a sAMAccountName (samldb would only
+		 * generate one after us). Validated DNS Host Name only
+		 * applies to classes that must have a sAMAccountName,
+		 * so an existing object should never lack one. Either
+		 * way there is nothing to validate the dNSHostName
+		 * against.
+		 */
+		ldb_asprintf_errstring(ldb,
+				       "acl: cannot validate "
+				       "dNSHostName of %s "
+				       "without a sAMAccountName",
+				       ldb_dn_get_linearized(msg->dn));
+		talloc_free(tmp_ctx);
+		return LDB_ERR_CONSTRAINT_VIOLATION;
 	}
 
 	account_name_len = samAccountName->length;
