@@ -497,8 +497,24 @@ static NTSTATUS smbd_smb2_reauth_generic_return(struct smbXsrv_session *session,
 	struct smbXsrv_session_auth *auth = *_auth;
 	struct smbXsrv_connection *xconn = smb2req->xconn;
 	size_t i;
+	bool ok;
 
 	*_auth = NULL;
+
+	/*
+	 * The primary sid of the token is not
+	 * allowed to change during a reauthentication.
+	 */
+	ok = security_token_is_sid(session_info->security_token,
+			&x->global->auth_session_info->security_token->sids[0]);
+	if (!ok) {
+		smbXsrv_session_log_reauth_sid_change(session,
+						      xconn,
+						      "reauth",
+						      session_info);
+		TALLOC_FREE(auth);
+		return NT_STATUS_ACCESS_DENIED;
+	}
 
 	data_blob_clear_free(&session_info->session_key);
 	session_info->session_key = data_blob_dup_talloc_s(
@@ -619,6 +635,10 @@ static NTSTATUS smbd_smb2_bind_auth_return(struct smbXsrv_session *session,
 	ok = security_token_is_sid(session_info->security_token,
 			&x->global->auth_session_info->security_token->sids[0]);
 	if (!ok) {
+		smbXsrv_session_log_reauth_sid_change(session,
+						      xconn,
+						      "bind",
+						      session_info);
 		return NT_STATUS_ACCESS_DENIED;
 	}
 
