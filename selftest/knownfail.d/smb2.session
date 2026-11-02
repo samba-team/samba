@@ -8,3 +8,4 @@
 ^samba3.smb2.session.*.reauth3
 ^samba3.smb2.session.*.reauth4
 ^samba3.smb2.session.*.reauth5
+^samba3.smb2.session.*.reauth7
