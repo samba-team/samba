@@ -1,0 +1,4 @@
+# Changing the primary sid of the token during
+# a reauth should fail with ACCESS_DENIED
+^samba3.rpc.samba3.smb-reauth1
+^samba3.rpc.samba3.smb-reauth2
