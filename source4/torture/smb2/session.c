@@ -970,6 +970,14 @@ static bool test_session_reauth7(struct torture_context *tctx,
 	bool ok = true;
 	struct tevent_req *subreq = NULL;
 	uint32_t timeout_msec;
+	const char *share_name = torture_setting_string(tctx, "share", NULL);
+	char *share_unc = NULL;
+	struct smb2_tree *share_tree = NULL;
+	struct smb2_tree *create_tree = NULL;
+	char fname[256];
+	struct smb2_create io;
+	bool reauth_allowed = false;
+	NTSTATUS expected;
 
 	if (smbXcli_conn_protocol(transport0->conn) < PROTOCOL_SMB3_00) {
 		torture_skip(tctx,
@@ -978,6 +986,13 @@ static bool test_session_reauth7(struct torture_context *tctx,
 
 	unc = talloc_asprintf(tctx, "\\\\%s\\%s", host, share);
 	torture_assert(tctx, unc != NULL, "talloc_asprintf");
+
+	share_unc = talloc_asprintf(tctx, "\\\\%s\\%s", host, share_name);
+	torture_assert(tctx, share_unc != NULL, "talloc_asprintf");
+
+	/* Add some random component to the file name. */
+	snprintf(fname, sizeof(fname), "session_reauth7_%s.dat",
+		 generate_random_str(tctx, 8));
 
 	anon_creds = cli_credentials_init_anon(tctx);
 	torture_assert(tctx, anon_creds != NULL, "cli_credentials_init_anon");
@@ -1054,23 +1069,39 @@ static bool test_session_reauth7(struct torture_context *tctx,
 	status = smb2_session_setup_spnego(anon_session,
 					   samba_cmdline_get_creds(),
 					   0 /* previous_session_id */);
-	torture_assert_ntstatus_equal(tctx, status,
-				      NT_STATUS_ACCESS_DENIED,
-				      "smb2_session_setup_spnego "
-				      "returned unexpected status");
+	if (NT_STATUS_IS_OK(status)) {
+		/*
+		 * The server allowed the upgrade,
+		 * check what the session can do now
+		 * and fail at the end.
+		 */
+		torture_comment(tctx, "reauth from anonymous to an "
+				"authenticated user was allowed\n");
+		reauth_allowed = true;
+		expected = NT_STATUS_OK;
+	} else {
+		torture_assert_ntstatus_equal(tctx, status,
+					      NT_STATUS_ACCESS_DENIED,
+					      "smb2_session_setup_spnego "
+					      "returned unexpected status");
+		expected = NT_STATUS_USER_SESSION_DELETED;
+	}
 
 	ok = smbXcli_conn_is_connected(transport->conn);
 	torture_assert(tctx, ok, "smbXcli_conn_is_connected");
 
-	/* the session is gone */
+	/* tree connect to the share */
+	share_tree = smb2_tree_init(anon_session, tctx, false);
+	torture_assert(tctx, share_tree != NULL, "smb2_tree_init");
+
 	subreq = smb2cli_tcon_send(tctx,
 				   tctx->ev,
 				   transport->conn,
 				   timeout_msec,
 				   anon_session->smbXcli,
-				   anon_tree->smbXcli,
+				   share_tree->smbXcli,
 				   0, /* flags */
-				   unc);
+				   share_unc);
 	torture_assert(tctx, subreq != NULL, "smb2cli_tcon_send");
 
 	torture_assert(tctx,
@@ -1079,13 +1110,45 @@ static bool test_session_reauth7(struct torture_context *tctx,
 
 	status = smb2cli_tcon_recv(subreq);
 	TALLOC_FREE(subreq);
-	torture_assert_ntstatus_equal(tctx, status,
-				      NT_STATUS_USER_SESSION_DELETED,
-				      "smb2cli_tcon_recv");
+	torture_assert_ntstatus_equal(tctx, status, expected,
+				      "smb2cli_tcon_recv(share)");
+
+	/*
+	 * create a file on the share,
+	 * if the tree connect failed we use
+	 * the existing IPC$ tree connect.
+	 */
+	if (reauth_allowed) {
+		create_tree = share_tree;
+	} else {
+		create_tree = anon_tree;
+	}
+
+	ZERO_STRUCT(io);
+	io.in.desired_access = SEC_RIGHTS_FILE_ALL;
+	io.in.file_attributes = FILE_ATTRIBUTE_NORMAL;
+	io.in.create_disposition = NTCREATEX_DISP_OPEN_IF;
+	io.in.share_access = smb2_util_share_access("RWD");
+	io.in.create_options = NTCREATEX_OPTIONS_DELETE_ON_CLOSE;
+	io.in.fname = fname;
+
+	status = smb2_create(create_tree, tctx, &io);
+	torture_assert_ntstatus_equal(tctx, status, expected,
+				      "smb2_create");
+	if (NT_STATUS_IS_OK(status)) {
+		torture_comment(tctx, "created %s on %s\n",
+				fname, share_unc);
+		smb2_util_close(create_tree, io.out.file.handle);
+	}
 
 	ok = smbXcli_conn_is_connected(transport->conn);
 	torture_assert(tctx, ok, "smbXcli_conn_is_connected");
 
+	torture_assert(tctx, !reauth_allowed,
+		       "reauth from anonymous to an "
+		       "authenticated user was allowed");
+
+	TALLOC_FREE(share_tree);
 	TALLOC_FREE(anon_tree);
 	return true;
 }
