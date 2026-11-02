@@ -1457,6 +1457,57 @@ NTSTATUS smbXsrv_session_add_channel(struct smbXsrv_session *session,
 	return NT_STATUS_OK;
 }
 
+/*
+ * The primary sid of the token is not allowed to change
+ * during a reauthentication or session bind. A client trying
+ * it might use a captured authentication of another user,
+ * so we log it in order to let the admin identify
+ * possible compromised accounts.
+ */
+void smbXsrv_session_log_reauth_sid_change(
+	const struct smbXsrv_session *session,
+	const struct smbXsrv_connection *xconn,
+	const char *operation,
+	const struct auth_session_info *session_info)
+{
+	const struct auth_session_info *old_info =
+		session->global->auth_session_info;
+	struct dom_sid_buf old_sid_buf;
+	struct dom_sid_buf new_sid_buf;
+	char *addr = NULL;
+	int level = DBGLVL_ERR;
+
+	if (security_session_user_level(old_info, NULL) < SECURITY_USER) {
+		/*
+		 * The existing session is anonymous or guest,
+		 * so there's no account that could be
+		 * compromised.
+		 */
+		level = DBGLVL_NOTICE;
+	}
+
+	addr = tsocket_address_string(xconn->remote_address, talloc_tos());
+
+	DEBUG(level, ("CVE-2026-120972-ATTACK: "
+		      "[%s\\%s] %s from [%s] tried a %s "
+		      "of session[0x%" PRIx64 "] "
+		      "using an authentication of the possible victim "
+		      "[%s\\%s] %s, rejected\n",
+		      old_info->info->domain_name,
+		      old_info->info->account_name,
+		      dom_sid_str_buf(&old_info->security_token->sids[0],
+				      &old_sid_buf),
+		      addr != NULL ? addr : "[UNKNOWN]",
+		      operation,
+		      session->global->session_wire_id,
+		      session_info->info->domain_name,
+		      session_info->info->account_name,
+		      dom_sid_str_buf(&session_info->security_token->sids[0],
+				      &new_sid_buf)));
+
+	TALLOC_FREE(addr);
+}
+
 NTSTATUS smbXsrv_session_update(struct smbXsrv_session *session)
 {
 	struct smbXsrv_session_table *table = session->table;
