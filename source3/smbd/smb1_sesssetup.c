@@ -103,7 +103,8 @@ static void reply_sesssetup_and_X_spnego(struct smb_request *req)
 	struct smbXsrv_session *session = NULL;
 	uint16_t smb_bufsize = SVAL(req->vwv+2, 0);
 	uint32_t client_caps = IVAL(req->vwv+10, 0);
-	struct smbXsrv_session_auth0 *auth;
+	struct smbXsrv_session_auth0 *auth = NULL;
+	bool ok;
 
 	DEBUG(3,("Doing spnego session setup\n"));
 
@@ -397,6 +398,24 @@ static void reply_sesssetup_and_X_spnego(struct smb_request *req)
 			TALLOC_FREE(session);
 			DO_PROFILE_INC_AUTH_FAILED();
 			reply_nterror(req, nt_status_squash(status));
+			return;
+		}
+
+		/*
+		 * The primary sid of the token is not
+		 * allowed to change during a reauthentication.
+		 */
+		ok = security_token_is_sid(session_info->security_token,
+			&session->global->auth_session_info->security_token->sids[0]);
+		if (!ok) {
+			smbXsrv_session_log_reauth_sid_change(session,
+							      xconn,
+							      "reauth",
+							      session_info);
+			data_blob_free(&out_blob);
+			TALLOC_FREE(session);
+			DO_PROFILE_INC_AUTH_FAILED();
+			reply_nterror(req, NT_STATUS_ACCESS_DENIED);
 			return;
 		}
 
