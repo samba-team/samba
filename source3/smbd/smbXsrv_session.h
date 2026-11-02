@@ -33,6 +33,7 @@ struct smbXsrv_session;
 struct smbXsrv_session_global0;
 struct smbXsrv_channel_global0;
 struct smbXsrv_session_auth0;
+struct auth_session_info;
 
 NTSTATUS smbXsrv_session_global_init(struct messaging_context *msg_ctx);
 NTSTATUS smbXsrv_session_create(struct smbXsrv_connection *conn,
@@ -46,6 +47,11 @@ NTSTATUS smbXsrv_session_remove_channel(struct smbXsrv_session *session,
 					struct smbXsrv_connection *xconn);
 NTSTATUS smbXsrv_session_disconnect_xconn(struct smbXsrv_connection *xconn);
 NTSTATUS smbXsrv_session_update(struct smbXsrv_session *session);
+void smbXsrv_session_log_reauth_sid_change(
+	const struct smbXsrv_session *session,
+	const struct smbXsrv_connection *xconn,
+	const char *operation,
+	const struct auth_session_info *session_info);
 NTSTATUS smbXsrv_session_find_channel(const struct smbXsrv_session *session,
 				      const struct smbXsrv_connection *conn,
 				      struct smbXsrv_channel_global0 **_c);
