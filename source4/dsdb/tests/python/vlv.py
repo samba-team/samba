@@ -1071,6 +1071,64 @@ class VLVTests(VLVTestsBase):
                                   (attr, offset, before, after, gte))
                         self.assertEqual(expected_results, results)
 
+    def test_vlv_gte_with_missing_sort_attr(self):
+        """By-value VLV over entries that lack the sort attribute.
+
+        server_sort puts entries without the sort attribute at the end of
+        the list in both sort directions. A by-value VLV search must
+        treat them as following every value, and must not crash.
+        """
+        attr = 'roomNumber'
+        missing = set()
+        for i in range(3):
+            cn = "vlvnoattr%d" % i
+            self.ldb.add({"dn": "cn=%s,%s" % (cn, self.ou),
+                          "objectclass": "user"})
+            missing.add(cn)
+
+        def split(cns):
+            # The entries without the attribute all compare equal, so
+            # only check which of them were returned, not their order.
+            return ([cn for cn in cns if cn not in missing],
+                    sorted(cn for cn in cns if cn in missing))
+
+        for expression in [None, "(cn=vlvnoattr*)"]:
+            for reverse in [0, 1]:
+                sort_control = "server_sort:1:%d:%s" % (reverse, attr)
+                res = self.ldb.search(self.ou,
+                                      scope=ldb.SCOPE_ONELEVEL,
+                                      expression=expression,
+                                      attrs=["cn", attr],
+                                      controls=[sort_control])
+                expected = [str(x["cn"][0]) for x in res]
+                values = [str(x[attr][0]) for x in res if attr in x]
+                n = len(values)
+                self.assertEqual(sorted(expected[n:]), sorted(missing))
+
+                # "0" sorts before and "zzzz" after every roomNumber value.
+                low, high = ("zzzz", "0") if reverse else ("0", "zzzz")
+                gte_tests = [(low, 0), (high, n)]
+                for k in sorted(set([0, n // 2, n - 1])):
+                    if 0 <= k < n:
+                        gte_tests.append((values[k], k))
+
+                for gte, offset in gte_tests:
+                    vlv_search = encode_vlv_control(before=1,
+                                                    after=2,
+                                                    gte=get_bytes(gte))
+                    res = self.ldb.search(self.ou,
+                                          scope=ldb.SCOPE_ONELEVEL,
+                                          expression=expression,
+                                          attrs=["cn"],
+                                          controls=[sort_control,
+                                                    vlv_search])
+                    results = [str(x["cn"][0]) for x in res]
+                    start = max(offset - 1, 0)
+                    self.assertEqual(split(expected[start:offset + 3]),
+                                     split(results),
+                                     "expression %s reverse %d gte %r" %
+                                     (expression, reverse, gte))
+
     def test_multiple_searches(self):
         """The maximum number of concurrent vlv searches per connection is
         currently set at 3. That means if you open 4 VLV searches the
