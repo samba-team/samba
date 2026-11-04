@@ -251,10 +251,32 @@ static int vlv_value_compare(struct vlv_sort_context *target,
 		return 0;
 	}
 
-	el = ldb_msg_find_element(result->msgs[0], target->attr);
-	return target->comparison_fn(target->ldb, ac,
-				     &target->value, &el->values[0]);
+	if (result->count != 1) {
+		TALLOC_FREE(result);
+		target->status = LDB_ERR_OPERATIONS_ERROR;
+		/* returning 0 ends the search. */
+		return 0;
+	}
 
+	el = ldb_msg_find_element(result->msgs[0], target->attr);
+	if (el == NULL || el->num_values == 0) {
+		TALLOC_FREE(result);
+		/*
+		 * server_sort puts entries with a missing or empty sort
+		 * attribute at the end of the list, whichever way the list
+		 * is sorted, so the target value sorts before this entry.
+		 * vlv_value_compare_rev() negates our return value.
+		 */
+		if (ac->store->sort_details->reverse) {
+			return 1;
+		}
+		return -1;
+	}
+
+	ret = target->comparison_fn(target->ldb, ac,
+				    &target->value, &el->values[0]);
+	TALLOC_FREE(result);
+	return ret;
 }
 
 /* The same as vlv_value_compare() but sorting in the opposite direction. */
