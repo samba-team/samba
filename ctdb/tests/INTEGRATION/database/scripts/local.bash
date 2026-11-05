@@ -128,6 +128,20 @@ db_test_key_has_flag()
 	fi
 }
 
+db_test_key_lacks_flag()
+{
+	local node="$1"
+	local db="$2"
+	local key="$3"
+	local flag="$4"
+	local key_flags
+
+	db_key_flags "$node" "$db" "$key"
+	if echo "$key_flags" | grep -Eq " ${flag}( |$)"; then
+		ctdb_test_fail "BAD: node ${node} has ${flag} flag: ${key_flags}"
+	fi
+}
+
 db_confirm_key_empty_dmaster()
 {
 	local node="$1"
