@@ -6239,20 +6239,19 @@ static int control_tfetch(TALLOC_CTX *mem_ctx,
 			fprintf(stderr,
 				"Failed to open output file %s\n",
 				argv[2]);
-			goto fail;
+			return 1;
 		}
 
 		nwritten = sys_write(fd, data.dptr, data.dsize);
 		if (nwritten == -1 || (size_t)nwritten != data.dsize) {
 			fprintf(stderr, "Failed to write record to file\n");
 			close(fd);
-			goto fail;
+			return 1;
 		}
 
 		close(fd);
 	}
 
-fail:
 	ret = ctdb_ltdb_header_extract(&data, &header);
 	if (ret != 0) {
 		fprintf(stderr, "Failed to parse header from data\n");
@@ -6275,10 +6274,11 @@ static int control_tstore(TALLOC_CTX *mem_ctx,
 	struct ctdb_ltdb_header header;
 	uint8_t header_buf[sizeof(struct ctdb_ltdb_header)];
 	size_t np;
+	uint64_t u64;
 	int tdb_flags;
 	int ret = 0;
 
-	if (argc < 3 || argc > 5) {
+	if (argc < 3 || argc > 6) {
 		usage("tstore");
 	}
 
@@ -6306,17 +6306,35 @@ static int control_tstore(TALLOC_CTX *mem_ctx,
 	ZERO_STRUCT(header);
 
 	if (argc > 3) {
-		header.rsn = (uint64_t)
-			smb_strtoull(argv[3], NULL, 0, &ret, SMB_STR_STANDARD);
+		header.rsn = smb_strtoull(
+			argv[3], NULL, 0, &ret, SMB_STR_FULL_STR_CONV);
 		if (ret != 0) {
+			fprintf(stderr, "Failed to parse RSN %s\n", argv[3]);
+			tdb_close(tdb);
 			return ret;
 		}
 	}
 	if (argc > 4) {
-		header.dmaster = (uint32_t)atol(argv[4]);
+		u64 = smb_strtoull(
+			argv[4], NULL, 10, &ret, SMB_STR_FULL_STR_CONV);
+		if ((ret != 0) || (u64 > UINT32_MAX)) {
+			fprintf(stderr,
+				"Failed to parse dmaster %s\n",
+				argv[4]);
+			tdb_close(tdb);
+			return (ret != 0) ? ret : ERANGE;
+		}
+		header.dmaster = (uint32_t)u64;
 	}
 	if (argc > 5) {
-		header.flags = (uint32_t)atol(argv[5]);
+		u64 = smb_strtoull(
+			argv[5], NULL, 0, &ret, SMB_STR_FULL_STR_CONV);
+		if ((ret != 0) || (u64 > UINT32_MAX)) {
+			fprintf(stderr, "Failed to parse flags %s\n", argv[5]);
+			tdb_close(tdb);
+			return (ret != 0) ? ret : ERANGE;
+		}
+		header.flags = (uint32_t)u64;
 	}
 
 	ctdb_ltdb_header_push(&header, header_buf, &np);
