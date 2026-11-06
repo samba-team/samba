@@ -1276,6 +1276,45 @@ static bool reopen_one_log(struct debug_class *config)
 		return false;
 	}
 
+	if (new_fd <= 2) {
+		/*
+		 * We were started with stdin, stdout or stderr
+		 * closed. Move the log out of the way of stdio, the
+		 * code treats fds 0-2 as not being a log file and
+		 * would never rotate it.
+		 */
+		int fd = fcntl(new_fd, F_DUPFD, 3);
+		int err = errno;
+		int null_fd;
+
+		/*
+		 * Keep the stdio fd occupied with /dev/null. If that
+		 * fails, for example with EMFILE, at least don't leave
+		 * the log file open as stdin, stdout or stderr. Not
+		 * close_low_fd(), on failure we don't know whether it
+		 * has closed new_fd already.
+		 */
+		ret = -1;
+		null_fd = open("/dev/null", O_RDWR, 0);
+		if (null_fd != -1) {
+			ret = dup2(null_fd, new_fd);
+			close(null_fd);
+		}
+		if (ret == -1) {
+			close(new_fd);
+		}
+
+		if (fd == -1) {
+			log_overflow = true;
+			DBG_ERR("Can't move log file '%s' above fd 2: %s\n",
+				logfile,
+				strerror(err));
+			log_overflow = false;
+			return false;
+		}
+		new_fd = fd;
+	}
+
 	debug_close_fd(old_fd);
 	smb_set_close_on_exec(new_fd);
 	config->fd = new_fd;
