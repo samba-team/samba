@@ -18,6 +18,7 @@
 
 import subprocess
 import os
+import shutil
 from samba.tests import TestCaseInTempDir
 from pprint import pprint
 
@@ -404,6 +405,17 @@ class S4LoggingTests(TestCaseInTempDir):
         self._run_s4_logger(1)
         self.assert_rotated(64 * 1024)
         self.rm_files('default', 'default.old')
+
+    def test_rotate_rename_fails(self):
+        # A non-empty directory in place of default.old makes the
+        # rename fail. This must not go unnoticed.
+        self._write_smb_conf(max_log_size=1)
+        os.makedirs(os.path.join(self.tempdir, 'default.old', 'x'))
+        self._run_s4_logger(1, '-R', '50')
+        with open(os.path.join(self.tempdir, 'default')) as f:
+            self.assertIn("Unable to rename log file", f.read())
+        shutil.rmtree(os.path.join(self.tempdir, 'default.old'))
+        self.rm_files('default')
 
 
 class S3LoggingTests(S4LoggingTests):
