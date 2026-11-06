@@ -417,6 +417,15 @@ class S4LoggingTests(TestCaseInTempDir):
         shutil.rmtree(os.path.join(self.tempdir, 'default.old'))
         self.rm_files('default')
 
+    def test_rotate_class_log_unopenable(self):
+        # A class log file that cannot be opened must not prevent
+        # rotation of the default log file.
+        self._write_smb_conf(max_log_size=1,
+                             mapping=[('tdb', 4, 'nonexistent/tdb')])
+        self._run_s4_logger(1, '-R', '50')
+        self.assert_rotated(64 * 1024)
+        self.rm_files('default', 'default.old')
+
 
 class S3LoggingTests(S4LoggingTests):
     server = S3_SERVER
