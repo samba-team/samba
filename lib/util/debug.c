@@ -1498,7 +1498,18 @@ static void do_one_check_log_size(off_t maxlog, struct debug_class *config)
 
 	snprintf(name, sizeof(name), "%s.old", config->logfile);
 
-	(void)rename(config->logfile, name);
+	ret = rename(config->logfile, name);
+	if (ret != 0) {
+		int err = errno;
+
+		log_overflow = true;
+		DBG_ERR("Unable to rename log file '%s' to '%s': %s\n",
+			config->logfile,
+			name,
+			strerror(err));
+		log_overflow = false;
+		return;
+	}
 
 	ok = reopen_logs_internal();
 	if (ok) {
