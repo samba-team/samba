@@ -1513,12 +1513,90 @@ bool need_to_check_log_size(void)
  Check to see if the log has grown to be too big.
  **************************************************************************/
 
+/*
+ * Other processes sharing a log file might rotate it at the same
+ * time. A second rename would replace the real .old file with the
+ * new, almost empty log. Serialize the rename with a lock on
+ * <logfile>.lock. Not on the log file itself: anyone who can read
+ * the log could block its rotation forever with a read lock. Only we
+ * can open the lock file.
+ *
+ * Returns false if someone else is rotating, we will pick up the new
+ * file with the next check. Also false if we are out of file
+ * descriptors, the next check will retry. *lock_fd is -1 if we could
+ * not lock for other reasons, then rotate anyway, never rotating is
+ * worse.
+ */
+static bool lock_log_rotation(const char *logfile, int *lock_fd)
+{
+	char name[strlen(logfile) + 6];
+	struct flock lck = {
+		.l_type = F_WRLCK,
+		.l_whence = SEEK_SET,
+	};
+	int fd;
+	int ret;
+	int err;
+
+	*lock_fd = -1;
+
+	snprintf(name, sizeof(name), "%s.lock", logfile);
+
+	do {
+		fd = open(name, O_RDWR | O_CREAT, 0600);
+	} while ((fd == -1) && (errno == EINTR));
+	if (fd == -1) {
+		if ((errno == EMFILE) || (errno == ENFILE)) {
+			return false;
+		}
+		return true;
+	}
+
+	/*
+	 * F_SETLK does not wait, but Linux documents EINTR for it
+	 * anyway, mostly for NFS.
+	 */
+	do {
+		ret = fcntl(fd, F_SETLK, &lck);
+	} while ((ret == -1) && (errno == EINTR));
+
+	if (ret == 0) {
+		*lock_fd = fd;
+		return true;
+	}
+	err = errno;
+	close(fd);
+
+	if ((err == EACCES) || (err == EAGAIN)) {
+		return false;
+	}
+
+	/*
+	 * Any other error, typically ENOLCK on NFS without a working
+	 * lock manager, can be permanent. Skipping the rotation would
+	 * let the log grow without limit, an unlocked rename at worst
+	 * loses one .old file.
+	 */
+	return true;
+}
+
+static void unlock_log_rotation(int lock_fd)
+{
+	if (lock_fd != -1) {
+		/* Drops the lock */
+		close(lock_fd);
+	}
+}
+
 static void do_one_check_log_size(off_t maxlog, struct debug_class *config)
 {
 	char name[strlen(config->logfile) + 5];
 	struct stat st;
 	int ret;
+	int err;
+	int lock_fd;
 	bool reopen = false;
+	bool ok;
 
 	if (maxlog == 0) {
 		return;
@@ -1565,12 +1643,28 @@ static void do_one_check_log_size(off_t maxlog, struct debug_class *config)
 		return;
 	}
 
+	ok = lock_log_rotation(config->logfile, &lock_fd);
+	if (!ok) {
+		return;
+	}
+
+	/*
+	 * Someone else might have rotated between our reopen above
+	 * and taking the lock, we have the old file open then.
+	 */
+	ret = stat(config->logfile, &st);
+	if ((ret != 0) || (st.st_ino != config->ino)) {
+		unlock_log_rotation(lock_fd);
+		(void)reopen_logs_internal();
+		return;
+	}
+
 	snprintf(name, sizeof(name), "%s.old", config->logfile);
 
 	ret = rename(config->logfile, name);
+	err = errno;
+	unlock_log_rotation(lock_fd);
 	if (ret != 0) {
-		int err = errno;
-
 		log_overflow = true;
 		DBG_ERR("Unable to rename log file '%s' to '%s': %s\n",
 			config->logfile,

@@ -399,7 +399,7 @@ class S4LoggingTests(TestCaseInTempDir):
         self._write_smb_conf(max_log_size=1)
         self._run_s4_logger(1, '-R', '50')
         self.assert_rotated(64 * 1024)
-        self.rm_files('default', 'default.old')
+        self.rm_files('default', 'default.old', 'default.lock')
 
     def test_rotate_huge_max_log_size(self):
         # 2 GiB does not fit into an int, the log must still be
@@ -410,7 +410,7 @@ class S4LoggingTests(TestCaseInTempDir):
             f.truncate(max_log_size * 1024 + 1)
         self._run_s4_logger(1)
         self.assert_rotated(64 * 1024)
-        self.rm_files('default', 'default.old')
+        self.rm_files('default', 'default.old', 'default.lock')
 
     def test_rotate_rename_fails(self):
         # A non-empty directory in place of default.old makes the
@@ -421,7 +421,7 @@ class S4LoggingTests(TestCaseInTempDir):
         with open(os.path.join(self.tempdir, 'default')) as f:
             self.assertIn("Unable to rename log file", f.read())
         shutil.rmtree(os.path.join(self.tempdir, 'default.old'))
-        self.rm_files('default')
+        self.rm_files('default', 'default.lock')
 
     def test_rotate_class_log_unopenable(self):
         # A class log file that cannot be opened must not prevent
@@ -430,7 +430,7 @@ class S4LoggingTests(TestCaseInTempDir):
                              mapping=[('tdb', 4, 'nonexistent/tdb')])
         self._run_s4_logger(1, '-R', '50')
         self.assert_rotated(64 * 1024)
-        self.rm_files('default', 'default.old')
+        self.rm_files('default', 'default.old', 'default.lock')
 
     def test_rotate_closed_stdin(self):
         # With fd 0 closed the log file might end up as fd 0, which
@@ -439,7 +439,7 @@ class S4LoggingTests(TestCaseInTempDir):
         self._run_s4_logger(1, '-R', '50',
                             preexec_fn=lambda: os.close(0))
         self.assert_rotated(64 * 1024)
-        self.rm_files('default', 'default.old')
+        self.rm_files('default', 'default.old', 'default.lock')
 
     def test_rotate_locked(self):
         # A lock on default.lock means another process sharing the
@@ -453,6 +453,19 @@ class S4LoggingTests(TestCaseInTempDir):
         self.assertFalse(
             os.path.exists(os.path.join(self.tempdir, 'default.old')))
         self.rm_files('default', 'default.lock')
+
+    def test_rotate_log_read_locked(self):
+        # Anyone who can read the log file can take a read lock on
+        # it. That must not block rotation.
+        self._write_smb_conf(max_log_size=1)
+        default = os.path.join(self.tempdir, 'default')
+        with open(default, 'w'):
+            pass
+        with open(default) as f:
+            fcntl.lockf(f, fcntl.LOCK_SH)
+            self._run_s4_logger(1, '-R', '50')
+        self.assert_rotated(64 * 1024)
+        self.rm_files('default', 'default.old', 'default.lock')
 
     def count_class_lines(self, filename, dbg_class):
         path = os.path.join(self.tempdir, filename)
