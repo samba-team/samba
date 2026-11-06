@@ -25,15 +25,14 @@
 
 #include "includes.h"
 #include "lib/cmdline/cmdline.h"
-
-#ifdef USING_CMDLINE_S3
 #include "lib/util/debug_s3.h"
-#endif
+#include "librpc/gen_ndr/messaging.h"
 
 #define BINARY_NAME "test_s4_logging"
 
 static int log_level = 1;
 static int repeat = 1;
+static const char *relevel = NULL;
 
 
 #include "lib/util/debug-classes/debug-classname-table.c"
@@ -84,6 +83,13 @@ static int init_daemon(TALLOC_CTX *mem_ctx,
 			.arg        = &repeat,
 			.descrip    = "log all classes this many times",
 			.argDescrip = "COUNT",
+		},
+		{
+			.longName   = "relevel",
+			.argInfo    = POPT_ARG_STRING,
+			.arg        = &relevel,
+			.descrip    = "change levels, then log again",
+			.argDescrip = "LEVELS",
 		},
 		POPT_COMMON_SAMBA
 		POPT_COMMON_DAEMON
@@ -146,6 +152,20 @@ int main(int argc, const char *argv[])
 	}
 
 	for (i = 0; i < repeat; i++) {
+		rc = log_all_classes(log_level);
+		if (rc != 0) {
+			fprintf(stderr, "error in log_all_classes [%d]\n", rc);
+			exit_daemon("logging error", rc);
+		}
+	}
+
+	if (relevel != NULL) {
+		DATA_BLOB blob = data_blob_string_const_null(relevel);
+		struct server_id src = {};
+
+		/* What "smbcontrol debug" triggers */
+		debug_message(NULL, NULL, MSG_DEBUG, src, &blob);
+
 		rc = log_all_classes(log_level);
 		if (rc != 0) {
 			fprintf(stderr, "error in log_all_classes [%d]\n", rc);
