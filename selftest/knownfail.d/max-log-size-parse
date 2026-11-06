@@ -1,0 +1,2 @@
+^samba.tests.smbconf.samba.tests.smbconf.SMBConfTests.test_set_global_parameter_max_log_size
+^samba.tests.param.samba.tests.param.LoadParmTestCase.test_max_log_size_tiny

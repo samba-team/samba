@@ -46,6 +46,16 @@ class LoadParmTestCase(samba.tests.TestCaseInTempDir):
         file.set("workgroup", "bla")
         self.assertEqual("BLA", file.get("workgroup"))
 
+    def test_max_log_size_tiny(self):
+        # A value that is less than one byte (with a unit suffix)
+        # or less than one KB (without) must not become 0, which
+        # means no limit.
+        lp = param.LoadParm()
+        lp.set("max log size", "0.0005K")
+        self.assertEqual(lp.get("max log size"), 1)
+        lp.set("max log size", "0.5")
+        self.assertEqual(lp.get("max log size"), 1)
+
     def test_is_mydomain(self):
         file = param.LoadParm()
         file.set("workgroup", "bla")

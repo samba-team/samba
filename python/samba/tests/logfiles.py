@@ -412,6 +412,16 @@ class S4LoggingTests(TestCaseInTempDir):
         self.assert_rotated(64 * 1024)
         self.rm_files('default', 'default.old', 'default.lock')
 
+    def test_rotate_unit_suffix(self):
+        # "max log size" is in KB, but "1G" must mean 1 GiB, not
+        # 1 TiB. Start with a sparse log file just above 1 GiB.
+        self._write_smb_conf(max_log_size='1G')
+        with open(os.path.join(self.tempdir, 'default'), 'wb') as f:
+            f.truncate(1024 * 1024 * 1024 + 1)
+        self._run_s4_logger(1)
+        self.assert_rotated(64 * 1024)
+        self.rm_files('default', 'default.old', 'default.lock')
+
     def test_rotate_rename_fails(self):
         # A non-empty directory in place of default.old makes the
         # rename fail. This must not go unnoticed.

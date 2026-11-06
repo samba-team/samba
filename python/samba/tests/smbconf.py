@@ -25,6 +25,7 @@ import sys
 import tempfile
 
 from samba.samba3 import param as s3param
+import samba.param
 import samba.tests
 
 
@@ -197,6 +198,28 @@ class SMBConfTests(samba.tests.TestCase):
         self.assertEqual(
             s1, ("global", [("workgroup", "EXAMPLE"), ("x:custom", "fake")])
         )
+
+    def test_set_global_parameter_max_log_size(self):
+        # "max log size" is in KB, with a unit suffix in bytes. 2G
+        # does not fit into an int as bytes, but as 2097152 KB it
+        # does. The registry configuration must accept what smb.conf
+        # accepts.
+        lp = samba.param.LoadParm()
+        try:
+            lp.set("max log size", "2G")
+        except RuntimeError as e:
+            self.fail(f"smb.conf rejects 2G: {e}")
+        self.assertEqual(lp.get("max log size"), 2097152)
+
+        sconf = self.s3smbconf.init_reg(None)
+        sconf.drop()
+        try:
+            sconf.set_global_parameter("max log size", "2G")
+        except self.smbconf.SMBConfError as e:
+            self.fail(f"registry rejects 2G: {e}")
+
+        s1 = sconf.get_share("global")
+        self.assertEqual(s1, ("global", [("max log size", "2G")]))
 
     def test_delete_share(self):
         sconf = self.s3smbconf.init_reg(None)
