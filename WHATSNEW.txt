@@ -12,6 +12,29 @@ Samba 4.26 will be the next version of the Samba suite.
 UPGRADING
 =========
 
+"max log size" with a unit suffix
+---------------------------------
+
+"max log size" is given in kilobytes, but a value with a unit suffix
+was multiplied out to bytes and then still taken as kilobytes. The
+conversion of that to bytes overflowed a 32-bit integer, so
+"max log size = 1G" disabled log rotation completely. The same
+happened with any value of 2 GiB or more, also as a plain number of
+kilobytes; such values work now.
+
+A value with a unit suffix (K, M, G, T or P) is now taken as a size in
+bytes: "max log size = 1G" means 1 GiB. Plain numbers are still
+kilobytes, the default of 5000 is unchanged. If you used a suffix on
+purpose with the old meaning, for example "max log size = 1K" for
+1024 kilobytes, change it to the plain number.
+
+Log rotation lock files
+-----------------------
+
+Processes sharing a log file now serialize its rotation with a lock
+on <logfile>.lock, for example log.smbd.lock next to log.smbd. These
+files stay empty.
+
 
 NEW FEATURES/CHANGES
 ====================
@@ -72,6 +95,7 @@ smb.conf changes
 
   Parameter Name                          Description     Default
   --------------                          -----------     -------
+  max log size                            Unit suffixes mean bytes
   winbind ad site                         New             ""
 
 
