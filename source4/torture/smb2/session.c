@@ -3614,6 +3614,62 @@ static bool test_session_bind_negative_smb3encGtoCd(struct torture_context *tctx
 	return ret;
 }
 
+/*
+ * Check if the server supports the SMB2_SIGNING_CAPABILITIES negotiate
+ * context, by negotiating a new SMB 3.1.1 connection that only offers
+ * HMAC-SHA256: without the context the server uses AES-128-CMAC.
+ *
+ * transport0 can't tell, it negotiated with the default list, where
+ * the server picks AES-128-CMAC in both cases.
+ */
+static bool test_session_signing_negotiation_supported(struct torture_context *tctx,
+							struct smb2_transport *transport0)
+{
+	const char *host = torture_setting_string(tctx, "host", NULL);
+	const char *share = torture_setting_string(tctx, "share", NULL);
+	struct cli_credentials *credentials = samba_cmdline_get_creds();
+	struct smbcli_options options = transport0->options;
+	struct smb2_tree *tree = NULL;
+	uint16_t algo;
+	NTSTATUS status;
+
+	if (smbXcli_conn_protocol(transport0->conn) < PROTOCOL_SMB3_11) {
+		return false;
+	}
+
+	options.client_guid = GUID_random();
+	options.min_protocol = PROTOCOL_SMB3_11;
+	options.max_protocol = PROTOCOL_SMB3_11;
+	options.only_negprot = true;
+	options.smb3_capabilities.signing = (struct smb3_signing_capabilities) {
+		.num_algos = 1,
+		.algos = {
+			SMB2_SIGNING_HMAC_SHA256,
+		},
+	};
+
+	status = smb2_connect(tctx,
+			      host,
+			      share,
+			      tctx->lp_ctx,
+			      lpcfg_resolve_context(tctx->lp_ctx, tctx),
+			      credentials,
+			      &tree,
+			      tctx->ev,
+			      &options,
+			      lpcfg_socket_options(tctx->lp_ctx),
+			      lpcfg_gensec_settings(tctx, tctx->lp_ctx)
+			      );
+	if (!NT_STATUS_IS_OK(status)) {
+		return false;
+	}
+
+	algo = smb2cli_conn_server_signing_algo(tree->session->transport->conn);
+	TALLOC_FREE(tree);
+
+	return algo == SMB2_SIGNING_HMAC_SHA256;
+}
+
 static bool test_session_bind_negative_smb3signCtoHs(struct torture_context *tctx, struct smb2_tree *tree0)
 {
 	struct cli_credentials *credentials0 = samba_cmdline_get_creds();
@@ -3629,7 +3685,7 @@ static bool test_session_bind_negative_smb3signCtoHs(struct torture_context *tct
 			     "Can't test without SMB 3.1.1 support");
 	}
 
-	if (smb2cli_conn_server_signing_algo(transport0->conn) < SMB2_SIGNING_AES128_GMAC) {
+	if (!test_session_signing_negotiation_supported(tctx, transport0)) {
 		torture_skip(tctx,
 			     "Can't test without SMB 3.1.1 signing negotiation support");
 	}
@@ -3686,7 +3742,7 @@ static bool test_session_bind_negative_smb3signCtoHd(struct torture_context *tct
 			     "Can't test without SMB 3.1.1 support");
 	}
 
-	if (smb2cli_conn_server_signing_algo(transport0->conn) < SMB2_SIGNING_AES128_GMAC) {
+	if (!test_session_signing_negotiation_supported(tctx, transport0)) {
 		torture_skip(tctx,
 			     "Can't test without SMB 3.1.1 signing negotiation support");
 	}
@@ -3744,7 +3800,7 @@ static bool test_session_bind_negative_smb3signHtoCs(struct torture_context *tct
 			     "Can't test without SMB 3.1.1 support");
 	}
 
-	if (smb2cli_conn_server_signing_algo(transport0->conn) < SMB2_SIGNING_AES128_GMAC) {
+	if (!test_session_signing_negotiation_supported(tctx, transport0)) {
 		torture_skip(tctx,
 			     "Can't test without SMB 3.1.1 signing negotiation support");
 	}
@@ -3801,7 +3857,7 @@ static bool test_session_bind_negative_smb3signHtoCd(struct torture_context *tct
 			     "Can't test without SMB 3.1.1 support");
 	}
 
-	if (smb2cli_conn_server_signing_algo(transport0->conn) < SMB2_SIGNING_AES128_GMAC) {
+	if (!test_session_signing_negotiation_supported(tctx, transport0)) {
 		torture_skip(tctx,
 			     "Can't test without SMB 3.1.1 signing negotiation support");
 	}
@@ -3859,7 +3915,7 @@ static bool test_session_bind_negative_smb3signHtoGs(struct torture_context *tct
 			     "Can't test without SMB 3.1.1 support");
 	}
 
-	if (smb2cli_conn_server_signing_algo(transport0->conn) < SMB2_SIGNING_AES128_GMAC) {
+	if (!test_session_signing_negotiation_supported(tctx, transport0)) {
 		torture_skip(tctx,
 			     "Can't test without SMB 3.1.1 signing negotiation support");
 	}
@@ -3916,7 +3972,7 @@ static bool test_session_bind_negative_smb3signHtoGd(struct torture_context *tct
 			     "Can't test without SMB 3.1.1 support");
 	}
 
-	if (smb2cli_conn_server_signing_algo(transport0->conn) < SMB2_SIGNING_AES128_GMAC) {
+	if (!test_session_signing_negotiation_supported(tctx, transport0)) {
 		torture_skip(tctx,
 			     "Can't test without SMB 3.1.1 signing negotiation support");
 	}
@@ -3974,7 +4030,7 @@ static bool test_session_bind_negative_smb3signCtoGs(struct torture_context *tct
 			     "Can't test without SMB 3.1.1 support");
 	}
 
-	if (smb2cli_conn_server_signing_algo(transport0->conn) < SMB2_SIGNING_AES128_GMAC) {
+	if (!test_session_signing_negotiation_supported(tctx, transport0)) {
 		torture_skip(tctx,
 			     "Can't test without SMB 3.1.1 signing negotiation support");
 	}
@@ -4031,7 +4087,7 @@ static bool test_session_bind_negative_smb3signCtoGd(struct torture_context *tct
 			     "Can't test without SMB 3.1.1 support");
 	}
 
-	if (smb2cli_conn_server_signing_algo(transport0->conn) < SMB2_SIGNING_AES128_GMAC) {
+	if (!test_session_signing_negotiation_supported(tctx, transport0)) {
 		torture_skip(tctx,
 			     "Can't test without SMB 3.1.1 signing negotiation support");
 	}
@@ -4089,7 +4145,7 @@ static bool test_session_bind_negative_smb3signGtoCs(struct torture_context *tct
 			     "Can't test without SMB 3.1.1 support");
 	}
 
-	if (smb2cli_conn_server_signing_algo(transport0->conn) < SMB2_SIGNING_AES128_GMAC) {
+	if (!test_session_signing_negotiation_supported(tctx, transport0)) {
 		torture_skip(tctx,
 			     "Can't test without SMB 3.1.1 signing negotiation support");
 	}
@@ -4146,7 +4202,7 @@ static bool test_session_bind_negative_smb3signGtoCd(struct torture_context *tct
 			     "Can't test without SMB 3.1.1 support");
 	}
 
-	if (smb2cli_conn_server_signing_algo(transport0->conn) < SMB2_SIGNING_AES128_GMAC) {
+	if (!test_session_signing_negotiation_supported(tctx, transport0)) {
 		torture_skip(tctx,
 			     "Can't test without SMB 3.1.1 signing negotiation support");
 	}
@@ -4204,7 +4260,7 @@ static bool test_session_bind_negative_smb3signGtoHs(struct torture_context *tct
 			     "Can't test without SMB 3.1.1 support");
 	}
 
-	if (smb2cli_conn_server_signing_algo(transport0->conn) < SMB2_SIGNING_AES128_GMAC) {
+	if (!test_session_signing_negotiation_supported(tctx, transport0)) {
 		torture_skip(tctx,
 			     "Can't test without SMB 3.1.1 signing negotiation support");
 	}
@@ -4261,7 +4317,7 @@ static bool test_session_bind_negative_smb3signGtoHd(struct torture_context *tct
 			     "Can't test without SMB 3.1.1 support");
 	}
 
-	if (smb2cli_conn_server_signing_algo(transport0->conn) < SMB2_SIGNING_AES128_GMAC) {
+	if (!test_session_signing_negotiation_supported(tctx, transport0)) {
 		torture_skip(tctx,
 			     "Can't test without SMB 3.1.1 signing negotiation support");
 	}
@@ -4319,7 +4375,7 @@ static bool test_session_bind_negative_smb3sneGtoCs(struct torture_context *tctx
 			     "Can't test without SMB 3.1.1 support");
 	}
 
-	if (smb2cli_conn_server_signing_algo(transport0->conn) < SMB2_SIGNING_AES128_GMAC) {
+	if (!test_session_signing_negotiation_supported(tctx, transport0)) {
 		torture_skip(tctx,
 			     "Can't test without SMB 3.1.1 signing negotiation support");
 	}
@@ -4388,7 +4444,7 @@ static bool test_session_bind_negative_smb3sneGtoCd(struct torture_context *tctx
 			     "Can't test without SMB 3.1.1 support");
 	}
 
-	if (smb2cli_conn_server_signing_algo(transport0->conn) < SMB2_SIGNING_AES128_GMAC) {
+	if (!test_session_signing_negotiation_supported(tctx, transport0)) {
 		torture_skip(tctx,
 			     "Can't test without SMB 3.1.1 signing negotiation support");
 	}
@@ -4458,7 +4514,7 @@ static bool test_session_bind_negative_smb3sneGtoHs(struct torture_context *tctx
 			     "Can't test without SMB 3.1.1 support");
 	}
 
-	if (smb2cli_conn_server_signing_algo(transport0->conn) < SMB2_SIGNING_AES128_GMAC) {
+	if (!test_session_signing_negotiation_supported(tctx, transport0)) {
 		torture_skip(tctx,
 			     "Can't test without SMB 3.1.1 signing negotiation support");
 	}
@@ -4527,7 +4583,7 @@ static bool test_session_bind_negative_smb3sneGtoHd(struct torture_context *tctx
 			     "Can't test without SMB 3.1.1 support");
 	}
 
-	if (smb2cli_conn_server_signing_algo(transport0->conn) < SMB2_SIGNING_AES128_GMAC) {
+	if (!test_session_signing_negotiation_supported(tctx, transport0)) {
 		torture_skip(tctx,
 			     "Can't test without SMB 3.1.1 signing negotiation support");
 	}
@@ -4597,7 +4653,7 @@ static bool test_session_bind_negative_smb3sneCtoGs(struct torture_context *tctx
 			     "Can't test without SMB 3.1.1 support");
 	}
 
-	if (smb2cli_conn_server_signing_algo(transport0->conn) < SMB2_SIGNING_AES128_GMAC) {
+	if (!test_session_signing_negotiation_supported(tctx, transport0)) {
 		torture_skip(tctx,
 			     "Can't test without SMB 3.1.1 signing negotiation support");
 	}
@@ -4666,7 +4722,7 @@ static bool test_session_bind_negative_smb3sneCtoGd(struct torture_context *tctx
 			     "Can't test without SMB 3.1.1 support");
 	}
 
-	if (smb2cli_conn_server_signing_algo(transport0->conn) < SMB2_SIGNING_AES128_GMAC) {
+	if (!test_session_signing_negotiation_supported(tctx, transport0)) {
 		torture_skip(tctx,
 			     "Can't test without SMB 3.1.1 signing negotiation support");
 	}
@@ -4736,7 +4792,7 @@ static bool test_session_bind_negative_smb3sneHtoGs(struct torture_context *tctx
 			     "Can't test without SMB 3.1.1 support");
 	}
 
-	if (smb2cli_conn_server_signing_algo(transport0->conn) < SMB2_SIGNING_AES128_GMAC) {
+	if (!test_session_signing_negotiation_supported(tctx, transport0)) {
 		torture_skip(tctx,
 			     "Can't test without SMB 3.1.1 signing negotiation support");
 	}
@@ -4805,7 +4861,7 @@ static bool test_session_bind_negative_smb3sneHtoGd(struct torture_context *tctx
 			     "Can't test without SMB 3.1.1 support");
 	}
 
-	if (smb2cli_conn_server_signing_algo(transport0->conn) < SMB2_SIGNING_AES128_GMAC) {
+	if (!test_session_signing_negotiation_supported(tctx, transport0)) {
 		torture_skip(tctx,
 			     "Can't test without SMB 3.1.1 signing negotiation support");
 	}
@@ -4875,7 +4931,7 @@ static bool test_session_bind_negative_smb3signC30toGs(struct torture_context *t
 			     "Can't test without SMB 3.1.1 support");
 	}
 
-	if (smb2cli_conn_server_signing_algo(transport0->conn) < SMB2_SIGNING_AES128_GMAC) {
+	if (!test_session_signing_negotiation_supported(tctx, transport0)) {
 		torture_skip(tctx,
 			     "Can't test without SMB 3.1.1 signing negotiation support");
 	}
@@ -4928,7 +4984,7 @@ static bool test_session_bind_negative_smb3signC30toGd(struct torture_context *t
 			     "Can't test without SMB 3.1.1 support");
 	}
 
-	if (smb2cli_conn_server_signing_algo(transport0->conn) < SMB2_SIGNING_AES128_GMAC) {
+	if (!test_session_signing_negotiation_supported(tctx, transport0)) {
 		torture_skip(tctx,
 			     "Can't test without SMB 3.1.1 signing negotiation support");
 	}
@@ -4989,7 +5045,7 @@ static bool test_session_bind_negative_smb3signH2XtoGs(struct torture_context *t
 			     "Can't test without SMB 3.1.1 support");
 	}
 
-	if (smb2cli_conn_server_signing_algo(transport0->conn) < SMB2_SIGNING_AES128_GMAC) {
+	if (!test_session_signing_negotiation_supported(tctx, transport0)) {
 		torture_skip(tctx,
 			     "Can't test without SMB 3.1.1 signing negotiation support");
 	}
@@ -5049,7 +5105,7 @@ static bool test_session_bind_negative_smb3signH2XtoGd(struct torture_context *t
 			     "Can't test without SMB 3.1.1 support");
 	}
 
-	if (smb2cli_conn_server_signing_algo(transport0->conn) < SMB2_SIGNING_AES128_GMAC) {
+	if (!test_session_signing_negotiation_supported(tctx, transport0)) {
 		torture_skip(tctx,
 			     "Can't test without SMB 3.1.1 signing negotiation support");
 	}
@@ -5103,7 +5159,7 @@ static bool test_session_bind_negative_smb3signGtoC30s(struct torture_context *t
 			     "Can't test without SMB 3.1.1 support");
 	}
 
-	if (smb2cli_conn_server_signing_algo(transport0->conn) < SMB2_SIGNING_AES128_GMAC) {
+	if (!test_session_signing_negotiation_supported(tctx, transport0)) {
 		torture_skip(tctx,
 			     "Can't test without SMB 3.1.1 signing negotiation support");
 	}
@@ -5162,7 +5218,7 @@ static bool test_session_bind_negative_smb3signGtoC30d(struct torture_context *t
 			     "Can't test without SMB 3.1.1 support");
 	}
 
-	if (smb2cli_conn_server_signing_algo(transport0->conn) < SMB2_SIGNING_AES128_GMAC) {
+	if (!test_session_signing_negotiation_supported(tctx, transport0)) {
 		torture_skip(tctx,
 			     "Can't test without SMB 3.1.1 signing negotiation support");
 	}
@@ -5229,7 +5285,7 @@ static bool test_session_bind_negative_smb3signGtoH2Xs(struct torture_context *t
 			     "Can't test without SMB 3.1.1 support");
 	}
 
-	if (smb2cli_conn_server_signing_algo(transport0->conn) < SMB2_SIGNING_AES128_GMAC) {
+	if (!test_session_signing_negotiation_supported(tctx, transport0)) {
 		torture_skip(tctx,
 			     "Can't test without SMB 3.1.1 signing negotiation support");
 	}
@@ -5295,7 +5351,7 @@ static bool test_session_bind_negative_smb3signGtoH2Xd(struct torture_context *t
 			     "Can't test without SMB 3.1.1 support");
 	}
 
-	if (smb2cli_conn_server_signing_algo(transport0->conn) < SMB2_SIGNING_AES128_GMAC) {
+	if (!test_session_signing_negotiation_supported(tctx, transport0)) {
 		torture_skip(tctx,
 			     "Can't test without SMB 3.1.1 signing negotiation support");
 	}
@@ -5507,7 +5563,7 @@ static bool test_session_signing_hmac_sha_256(struct torture_context *tctx, stru
 			     "Can't test without SMB 3.1.1 support");
 	}
 
-	if (smb2cli_conn_server_signing_algo(transport0->conn) < SMB2_SIGNING_AES128_GMAC) {
+	if (!test_session_signing_negotiation_supported(tctx, transport0)) {
 		torture_skip(tctx,
 			     "Can't test without SMB 3.1.1 signing negotiation support");
 	}
@@ -5551,7 +5607,7 @@ static bool test_session_signing_aes_128_cmac(struct torture_context *tctx, stru
 			     "Can't test without SMB 3.1.1 support");
 	}
 
-	if (smb2cli_conn_server_signing_algo(transport0->conn) < SMB2_SIGNING_AES128_GMAC) {
+	if (!test_session_signing_negotiation_supported(tctx, transport0)) {
 		torture_skip(tctx,
 			     "Can't test without SMB 3.1.1 signing negotiation support");
 	}
@@ -5595,7 +5651,7 @@ static bool test_session_signing_aes_128_gmac(struct torture_context *tctx, stru
 			     "Can't test without SMB 3.1.1 support");
 	}
 
-	if (smb2cli_conn_server_signing_algo(transport0->conn) < SMB2_SIGNING_AES128_GMAC) {
+	if (!test_session_signing_negotiation_supported(tctx, transport0)) {
 		torture_skip(tctx,
 			     "Can't test without SMB 3.1.1 signing negotiation support");
 	}
@@ -5634,7 +5690,7 @@ static bool test_session_encryption_aes_128_ccm(struct torture_context *tctx, st
 			     "Can't test without SMB 3.1.1 support");
 	}
 
-	if (smb2cli_conn_server_signing_algo(transport0->conn) < SMB2_SIGNING_AES128_GMAC) {
+	if (!test_session_signing_negotiation_supported(tctx, transport0)) {
 		torture_skip(tctx,
 			     "Can't test without SMB 3.1.1 signing negotiation support");
 	}
@@ -5680,7 +5736,7 @@ static bool test_session_encryption_aes_128_gcm(struct torture_context *tctx, st
 			     "Can't test without SMB 3.1.1 support");
 	}
 
-	if (smb2cli_conn_server_signing_algo(transport0->conn) < SMB2_SIGNING_AES128_GMAC) {
+	if (!test_session_signing_negotiation_supported(tctx, transport0)) {
 		torture_skip(tctx,
 			     "Can't test without SMB 3.1.1 signing negotiation support");
 	}
@@ -5726,7 +5782,7 @@ static bool test_session_encryption_aes_256_ccm(struct torture_context *tctx, st
 			     "Can't test without SMB 3.1.1 support");
 	}
 
-	if (smb2cli_conn_server_signing_algo(transport0->conn) < SMB2_SIGNING_AES128_GMAC) {
+	if (!test_session_signing_negotiation_supported(tctx, transport0)) {
 		torture_skip(tctx,
 			     "Can't test without SMB 3.1.1 signing negotiation support");
 	}
@@ -5772,7 +5828,7 @@ static bool test_session_encryption_aes_256_gcm(struct torture_context *tctx, st
 			     "Can't test without SMB 3.1.1 support");
 	}
 
-	if (smb2cli_conn_server_signing_algo(transport0->conn) < SMB2_SIGNING_AES128_GMAC) {
+	if (!test_session_signing_negotiation_supported(tctx, transport0)) {
 		torture_skip(tctx,
 			     "Can't test without SMB 3.1.1 signing negotiation support");
 	}
