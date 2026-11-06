@@ -458,6 +458,15 @@ class S4LoggingTests(TestCaseInTempDir):
         self.assertEqual(self.count_class_lines('default', 'tdb'), 1)
         self.rm_files('default', 'tdbfile')
 
+    def test_relevel_add_class_file(self):
+        # A class log file added at runtime must be used right away
+        self._write_smb_conf(default_level=1)
+        tdbfile = os.path.join(self.tempdir, 'tdbfile')
+        self._run_s4_logger(1, '--relevel', f'1 tdb:1@{tdbfile}')
+        self.assertEqual(self.count_class_lines('tdbfile', 'tdb'), 1)
+        self.assertEqual(self.count_class_lines('default', 'tdb'), 1)
+        self.rm_files('default', 'tdbfile', allow_missing=True)
+
 
 class S3LoggingTests(S4LoggingTests):
     server = S3_SERVER
