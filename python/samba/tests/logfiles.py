@@ -394,6 +394,17 @@ class S4LoggingTests(TestCaseInTempDir):
         self.assert_rotated(64 * 1024)
         self.rm_files('default', 'default.old')
 
+    def test_rotate_huge_max_log_size(self):
+        # 2 GiB does not fit into an int, the log must still be
+        # rotated. Start with a sparse log file just above the limit.
+        max_log_size = 2 * 1024 * 1024
+        self._write_smb_conf(max_log_size=max_log_size)
+        with open(os.path.join(self.tempdir, 'default'), 'wb') as f:
+            f.truncate(max_log_size * 1024 + 1)
+        self._run_s4_logger(1)
+        self.assert_rotated(64 * 1024)
+        self.rm_files('default', 'default.old')
+
 
 class S3LoggingTests(S4LoggingTests):
     server = S3_SERVER
