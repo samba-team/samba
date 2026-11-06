@@ -49,11 +49,23 @@ static bool _samba_cmdline_load_config_s4(void)
 	}
 
 	switch (_config_type) {
-	case SAMBA_CMDLINE_CONFIG_SERVER:
+	case SAMBA_CMDLINE_CONFIG_SERVER: {
+		bool pre_config_log_to_file = false;
+
+		/*
+		 * If possible log messages from loading smb.conf to a
+		 * file, otherwise they go to stderr. We switch to the
+		 * configured log file below.
+		 */
 		if (!cmdline_daemon_cfg->interactive) {
+			pre_config_log_to_file =
+				samba_cmdline_pre_config_log_dir_exists();
+		}
+		if (pre_config_log_to_file) {
 			setup_logging(getprogname(), DEBUG_FILE);
 		}
 		break;
+	}
 	default:
 		break;
 	}

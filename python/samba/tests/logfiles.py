@@ -170,8 +170,13 @@ class S4LoggingTests(TestCaseInTempDir):
                 f"{filename} has {count} lines, expected {n}")
 
     def assert_unlink_expected_strings(self, expected_strings):
+        default = os.path.join(self.tempdir, 'default')
         for k, v in expected_strings.items():
             if not os.path.exists(k):
+                # Whether an unused "log file" gets created depends
+                # on whether the pre-smb.conf log directory exists
+                if k == default and len(v) == 0:
+                    continue
                 self.fail(f"{k} does not exist")
             self.assert_file_contains(k, v)
             self.assert_n_known_lines(k, len(v))
