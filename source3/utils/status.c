@@ -610,9 +610,6 @@ static int traverse_connections(const struct connections_data *crec,
 		case SMB2_SIGNING_AES128_CMAC:
 			signing = "AES-128-CMAC";
 			break;
-		case SMB2_SIGNING_AES128_GMAC:
-			signing = "AES-128-GMAC";
-			break;
 		default:
 			signing = "???";
 			break;
@@ -832,9 +829,6 @@ static int traverse_sessionid(const char *key, struct sessionid *session,
 			break;
 		case SMB2_SIGNING_AES128_CMAC:
 			signing = "AES-128-CMAC";
-			break;
-		case SMB2_SIGNING_AES128_GMAC:
-			signing = "AES-128-GMAC";
 			break;
 		default:
 			signing = "???";
