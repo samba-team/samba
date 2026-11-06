@@ -33,6 +33,7 @@
 #define BINARY_NAME "test_s4_logging"
 
 static int log_level = 1;
+static int repeat = 1;
 
 
 #include "lib/util/debug-classes/debug-classname-table.c"
@@ -75,6 +76,14 @@ static int init_daemon(TALLOC_CTX *mem_ctx,
 			.arg        = &log_level,
 			.descrip    = "log at this level",
 			.argDescrip = "LEVEL",
+		},
+		{
+			.longName   = "repeat",
+			.shortName  = 'R',
+			.argInfo    = POPT_ARG_INT,
+			.arg        = &repeat,
+			.descrip    = "log all classes this many times",
+			.argDescrip = "COUNT",
 		},
 		POPT_COMMON_SAMBA
 		POPT_COMMON_DAEMON
@@ -121,6 +130,7 @@ static int init_daemon(TALLOC_CTX *mem_ctx,
 int main(int argc, const char *argv[])
 {
 	int rc;
+	int i;
 	const char *error = NULL;
 	TALLOC_CTX *mem_ctx = talloc_stackframe();
 	if (mem_ctx == NULL) {
@@ -135,10 +145,12 @@ int main(int argc, const char *argv[])
 		exit_daemon(error, rc);
 	}
 
-	rc = log_all_classes(log_level);
-	if (rc != 0) {
-		fprintf(stderr, "error in log_all_classes [%d]\n", rc);
-		exit_daemon("logging error", rc);
+	for (i = 0; i < repeat; i++) {
+		rc = log_all_classes(log_level);
+		if (rc != 0) {
+			fprintf(stderr, "error in log_all_classes [%d]\n", rc);
+			exit_daemon("logging error", rc);
+		}
 	}
 
 	TALLOC_FREE(mem_ctx);
