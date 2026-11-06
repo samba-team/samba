@@ -44,11 +44,14 @@ class S4LoggingTests(TestCaseInTempDir):
     def _write_smb_conf(self,
                         default_level=2,
                         default_file="default",
-                        mapping=()):
+                        mapping=(),
+                        max_log_size=None):
         self.smbconf = os.path.join(self.tempdir, "smb.conf")
 
         with open(self.smbconf, "w") as f:
             f.write('[global]\n')
+            if max_log_size is not None:
+                f.write(f"    max log size = {max_log_size}\n")
             if default_file is not None:
                 dest = os.path.join(self.tempdir,
                                     default_file)
@@ -112,15 +115,21 @@ class S4LoggingTests(TestCaseInTempDir):
 
         return expected
 
-    def _run_s4_logger(self, log_level, *extra_args):
+    def _run_s4_logger(self, log_level, *extra_args, preexec_fn=None):
         cmd = [self.server,
                '-s', self.smbconf,
                '-L', str(log_level),
                *extra_args]
 
+        # Log rotation is only done as root, see check_log_size()
+        env = dict(os.environ, UID_WRAPPER_ROOT='1')
+
         p = subprocess.run(cmd,
+                           stdin=subprocess.DEVNULL,
                            stdout=subprocess.PIPE,
-                           stderr=subprocess.PIPE)
+                           stderr=subprocess.PIPE,
+                           env=env,
+                           preexec_fn=preexec_fn)
         self.assertEqual(p.returncode, 0,
                          f"'{' '.join(cmd)}' failed ({p.returncode})")
 
@@ -372,6 +381,18 @@ class S4LoggingTests(TestCaseInTempDir):
             expected_lines.extend([x.strip() for x in v])
 
         self.assert_string_contains(stderr, expected_lines)
+
+    def assert_rotated(self, max_size):
+        default = os.path.join(self.tempdir, 'default')
+        self.assertTrue(os.path.exists(default + '.old'),
+                        f"{default}.old does not exist")
+        self.assertLess(os.path.getsize(default), max_size)
+
+    def test_rotate(self):
+        self._write_smb_conf(max_log_size=1)
+        self._run_s4_logger(1, '-R', '50')
+        self.assert_rotated(64 * 1024)
+        self.rm_files('default', 'default.old')
 
 
 class S3LoggingTests(S4LoggingTests):
