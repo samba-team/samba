@@ -2108,6 +2108,11 @@ static bool lp_parameter_value_is_valid(const char *parm_name, const char *val)
 				break;
 
 			case P_BYTES:
+				if (parm->special == handle_max_log_size) {
+					ret = lpcfg_parse_max_log_size(
+						val, &tmp_int);
+					break;
+				}
 				if (conv_str_size_error(val, &tmp_int64) &&
 				    tmp_int64 <= INT_MAX) {
 					ret = true;

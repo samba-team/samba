@@ -1550,6 +1550,66 @@ bool handle_smb2_max_credits(struct loadparm_context *lp_ctx,
 	return true;
 }
 
+/*
+ * Parse a "max log size" value into KB. Shared between smb.conf
+ * parsing and the registry config validation.
+ */
+bool lpcfg_parse_max_log_size(const char *str, int *kb)
+{
+	size_t len = strlen(str);
+	const char *nonzero = strpbrk(str, "123456789");
+	bool has_suffix = false;
+	uint64_t val;
+	bool ok;
+
+	ok = conv_str_size_error(str, &val);
+	if (!ok) {
+		DBG_ERR("'%s' is not a valid size\n", str);
+		return false;
+	}
+
+	if (len > 0) {
+		unsigned char last = str[len - 1];
+		int digit = isdigit(last);
+
+		has_suffix = (digit == 0);
+	}
+
+	/*
+	 * A plain number is in KB. With a unit suffix like "1G" the
+	 * user means bytes, convert them to KB. Round up, "0.5K" must
+	 * not become 0, which means no limit.
+	 */
+	if (has_suffix) {
+		val = val / 1024 + ((val % 1024) != 0);
+	}
+
+	/*
+	 * conv_str_size_error() truncates fractions, "0.0005K" or a
+	 * plain "0.5" give 0. A non-zero digit means the user wanted a
+	 * limit.
+	 */
+	if ((val == 0) && (nonzero != NULL)) {
+		val = 1;
+	}
+
+	if (val > INT_MAX) {
+		DBG_ERR("'%s' is too large\n", str);
+		return false;
+	}
+
+	*kb = (int)val;
+	return true;
+}
+
+bool handle_max_log_size(struct loadparm_context *lp_ctx,
+			 struct loadparm_service *service,
+			 const char *pszParmValue,
+			 char **ptr)
+{
+	return lpcfg_parse_max_log_size(pszParmValue, (int *)ptr);
+}
+
 bool handle_cups_encrypt(struct loadparm_context *lp_ctx,
 			 struct loadparm_service *service,
 			 const char *pszParmValue, char **ptr)

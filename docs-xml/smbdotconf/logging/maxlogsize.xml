@@ -1,6 +1,7 @@
 <samba:parameter name="max log size"
                  type="bytes"
                  context="G"
+                 handler="handle_max_log_size"
                  xmlns:samba="http://www.samba.org/samba/DTD/samba-doc">
 <description>
     <para>
@@ -10,6 +11,11 @@
 	</para>
 
 	<para>A size of 0 means no limit.
+	</para>
+
+	<para>A value with a unit suffix (K, M, G, T or P) is taken as
+	a size in bytes, so <command moreinfo="none">max log size = 1G</command>
+	limits the log file to 1 GiB.
 	</para>
 </description>
 <value type="default">5000</value>
