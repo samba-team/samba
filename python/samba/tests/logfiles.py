@@ -426,6 +426,15 @@ class S4LoggingTests(TestCaseInTempDir):
         self.assert_rotated(64 * 1024)
         self.rm_files('default', 'default.old')
 
+    def test_rotate_closed_stdin(self):
+        # With fd 0 closed the log file might end up as fd 0, which
+        # must still be rotated.
+        self._write_smb_conf(max_log_size=1)
+        self._run_s4_logger(1, '-R', '50',
+                            preexec_fn=lambda: os.close(0))
+        self.assert_rotated(64 * 1024)
+        self.rm_files('default', 'default.old')
+
 
 class S3LoggingTests(S4LoggingTests):
     server = S3_SERVER
