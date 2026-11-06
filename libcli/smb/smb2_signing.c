@@ -181,7 +181,6 @@ static NTSTATUS smb2_signing_key_create(TALLOC_CTX *mem_ctx,
 		break;
 	case SMB2_SIGNING_HMAC_SHA256:
 	case SMB2_SIGNING_AES128_CMAC:
-	case SMB2_SIGNING_AES128_GMAC:
 		/*
 		 * signing keys are padded or truncated to
 		 * 16 bytes.
@@ -317,26 +316,6 @@ bool smb2_signing_key_valid(const struct smb2_signing_key *key)
 	return true;
 }
 
-static NTSTATUS smb2_signing_gmac(gnutls_aead_cipher_hd_t cipher_hnd,
-				  const uint8_t *iv, size_t iv_size,
-				  const giovec_t *auth_iov, uint8_t auth_iovcnt,
-				  uint8_t *tag, size_t _tag_size)
-{
-	size_t tag_size = _tag_size;
-	int rc;
-
-	rc = gnutls_aead_cipher_encryptv2(cipher_hnd,
-					  iv, iv_size,
-					  auth_iov, auth_iovcnt,
-					  NULL, 0,
-					  tag, &tag_size);
-	if (rc < 0) {
-		return gnutls_error_to_ntstatus(rc, NT_STATUS_HMAC_NOT_SUPPORTED);
-	}
-
-	return NT_STATUS_OK;
-}
-
 static NTSTATUS smb2_signing_calc_signature(struct smb2_signing_key *signing_key,
 					    uint16_t sign_algo_id,
 					    const struct iovec *vector,
@@ -394,72 +373,6 @@ static NTSTATUS smb2_signing_calc_signature(struct smb2_signing_key *signing_key
 	}
 
 	switch (sign_algo_id) {
-	case SMB2_SIGNING_AES128_GMAC: {
-		gnutls_cipher_algorithm_t algo = GNUTLS_CIPHER_AES_128_GCM;
-		uint32_t key_size = gnutls_cipher_get_key_size(algo);
-		uint32_t iv_size = gnutls_cipher_get_iv_size(algo);
-		size_t tag_size = gnutls_cipher_get_tag_size(algo);
-		gnutls_datum_t key = {
-			.data = signing_key->blob.data,
-			.size = MIN(signing_key->blob.length, key_size),
-		};
-		uint64_t high_bits = 0;
-		uint8_t iv[AES_BLOCK_SIZE] = {0};
-		giovec_t auth_iov[count+1];
-		size_t auth_iovcnt = 0;
-		NTSTATUS status;
-		int rc;
-
-		high_bits = flags & SMB2_HDR_FLAG_REDIRECT;
-		if (opcode == SMB2_OP_CANCEL) {
-			high_bits |= SMB2_HDR_FLAG_ASYNC;
-		}
-		SBVAL(iv, 0, msg_id);
-		SBVAL(iv, 8, high_bits);
-
-		if (signing_key->cipher_hnd == NULL) {
-			rc = gnutls_aead_cipher_init(&signing_key->cipher_hnd,
-						     algo,
-					             &key);
-			if (rc < 0) {
-				return gnutls_error_to_ntstatus(rc,
-						NT_STATUS_HMAC_NOT_SUPPORTED);
-			}
-		}
-
-		SMB_ASSERT(key_size == 16);
-		SMB_ASSERT(iv_size == 12);
-		SMB_ASSERT(tag_size == 16);
-
-		auth_iov[auth_iovcnt++] = (giovec_t) {
-			.iov_base = discard_const_p(uint8_t, hdr),
-			.iov_len  = SMB2_HDR_SIGNATURE,
-		};
-		auth_iov[auth_iovcnt++] = (giovec_t) {
-			.iov_base = discard_const_p(uint8_t, zero_sig),
-			.iov_len  = 16,
-		};
-		for (i=1; i < count; i++) {
-			auth_iov[auth_iovcnt++] = (giovec_t) {
-				.iov_base = discard_const_p(uint8_t, vector[i].iov_base),
-				.iov_len  = vector[i].iov_len,
-			};
-		}
-
-		status = smb2_signing_gmac(signing_key->cipher_hnd,
-					   iv,
-					   iv_size,
-					   auth_iov,
-					   auth_iovcnt,
-					   signature,
-					   tag_size);
-		if (!NT_STATUS_IS_OK(status)) {
-			return status;
-		}
-
-		return NT_STATUS_OK;
-	}	break;
-
 	case SMB2_SIGNING_AES128_CMAC:
 		hmac_algo = GNUTLS_MAC_AES_CMAC_128;
 		break;
