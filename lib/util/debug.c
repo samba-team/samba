@@ -1350,9 +1350,15 @@ bool reopen_logs_internal(void)
 	state.reopening_logs = true;
 
 	for (i = DBGC_ALL; i < debug_num_classes; i++) {
-		ok = reopen_one_log(&dbgc_config[i]);
-		if (!ok) {
-			break;
+		bool one_ok;
+
+		/*
+		 * Don't stop on failure, a broken class log file must
+		 * not prevent the others from being reopened.
+		 */
+		one_ok = reopen_one_log(&dbgc_config[i]);
+		if (!one_ok) {
+			ok = false;
 		}
 	}
 
