@@ -581,7 +581,7 @@ struct smb311_capabilities smb311_capabilities_parse(
 
 		v32 = parse_enum_val(enum_smb3_signing_algorithms,
 				     sign_param, algoname);
-		if (v32 == INT32_MAX) {
+		if (v32 == INT32_MIN) {
 			continue;
 		}
 		algo = v32;
@@ -620,7 +620,7 @@ struct smb311_capabilities smb311_capabilities_parse(
 
 		v32 = parse_enum_val(enum_smb3_encryption_algorithms,
 				     enc_param, algoname);
-		if (v32 == INT32_MAX) {
+		if (v32 == INT32_MIN) {
 			continue;
 		}
 		algo = v32;
