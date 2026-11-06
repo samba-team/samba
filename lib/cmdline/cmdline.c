@@ -488,6 +488,15 @@ poptContext samba_popt_get_context(const char * name,
 
 static bool log_to_file;
 
+bool samba_cmdline_pre_config_log_dir_exists(void)
+{
+	const char *dir = get_dyn_LOGFILEBASE();
+	bool exists;
+
+	exists = directory_exist(dir);
+	return exists;
+}
+
 static bool set_logfile(TALLOC_CTX *mem_ctx,
 			struct loadparm_context *lp_ctx,
 			const char *log_basename,

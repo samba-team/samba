@@ -19,6 +19,7 @@
 #include <talloc.h>
 #include "lib/param/param.h"
 #include "lib/util/debug.h"
+#include "lib/util/debug_s3.h"
 #include "lib/util/fault.h"
 #include "source3/param/loadparm.h"
 #include "dynconfig/dynconfig.h"
@@ -60,12 +61,34 @@ static bool _samba_cmdline_load_config_s3(void)
 	{
 		const struct samba_cmdline_daemon_cfg *cmdline_daemon_cfg =
 			samba_cmdline_get_daemon_cfg();
+		const char *progname = getprogname();
+		bool log_to_file = !cmdline_daemon_cfg->interactive;
+		bool pre_config_log_to_file = false;
 
-		if (!cmdline_daemon_cfg->interactive) {
-			setup_logging(getprogname(), DEBUG_FILE);
+		/*
+		 * If possible log messages from loading smb.conf to a
+		 * file, otherwise they go to stderr.
+		 */
+		if (log_to_file) {
+			pre_config_log_to_file =
+				samba_cmdline_pre_config_log_dir_exists();
+		}
+		if (pre_config_log_to_file) {
+			setup_logging(progname, DEBUG_FILE);
 		}
 
 		ok = lp_load_global(config_file);
+
+		if (ok && log_to_file && !pre_config_log_to_file) {
+			/*
+			 * Set the log file names and levels like all
+			 * later reopens do, so "log level = all:N@file"
+			 * takes precedence over "log file" right from
+			 * the start.
+			 */
+			(void)reopen_logs();
+			setup_logging(progname, DEBUG_FILE);
+		}
 		break;
 	}
 	}

@@ -77,6 +77,19 @@ bool samba_cmdline_set_load_config_fn(samba_cmdline_load_config fn);
 /**
  * @internal
  *
+ * @brief Check if the log directory used before smb.conf is loaded exists.
+ *
+ * Before smb.conf is loaded servers log to log.<prog> in the default log
+ * directory or the one given with -l. If that does not exist, opening
+ * the log file would just fail.
+ *
+ * @return true if the directory exists.
+ */
+bool samba_cmdline_pre_config_log_dir_exists(void);
+
+/**
+ * @internal
+ *
  * @brief Set the talloc context for the command line interface.
  *
  * This is stored as a static pointer.
