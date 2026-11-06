@@ -440,6 +440,24 @@ class S4LoggingTests(TestCaseInTempDir):
         self.assert_rotated(64 * 1024)
         self.rm_files('default', 'default.old')
 
+    def count_class_lines(self, filename, dbg_class):
+        path = os.path.join(self.tempdir, filename)
+        if not os.path.exists(path):
+            return 0
+        with open(path) as f:
+            return f.read().count(f"  logging for '{dbg_class}' ")
+
+    def test_relevel_drop_class_file(self):
+        # Changing the levels at runtime like "smbcontrol debug" does
+        # must send a class to the default log once it no longer has
+        # its own log file.
+        self._write_smb_conf(default_level=1,
+                             mapping=[('tdb', 1, 'tdbfile')])
+        self._run_s4_logger(1, '--relevel', '1')
+        self.assertEqual(self.count_class_lines('tdbfile', 'tdb'), 1)
+        self.assertEqual(self.count_class_lines('default', 'tdb'), 1)
+        self.rm_files('default', 'tdbfile')
+
 
 class S3LoggingTests(S4LoggingTests):
     server = S3_SERVER
