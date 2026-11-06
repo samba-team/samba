@@ -19,6 +19,7 @@
 import subprocess
 import os
 import shutil
+import fcntl
 from samba.tests import TestCaseInTempDir
 from pprint import pprint
 
@@ -439,6 +440,19 @@ class S4LoggingTests(TestCaseInTempDir):
                             preexec_fn=lambda: os.close(0))
         self.assert_rotated(64 * 1024)
         self.rm_files('default', 'default.old')
+
+    def test_rotate_locked(self):
+        # A lock on default.lock means another process sharing the
+        # log file is rotating it right now. Rotating it as well
+        # would replace the real default.old with the new, almost
+        # empty log.
+        self._write_smb_conf(max_log_size=1)
+        with open(os.path.join(self.tempdir, 'default.lock'), 'w') as f:
+            fcntl.lockf(f, fcntl.LOCK_EX)
+            self._run_s4_logger(1, '-R', '50')
+        self.assertFalse(
+            os.path.exists(os.path.join(self.tempdir, 'default.old')))
+        self.rm_files('default', 'default.lock')
 
     def count_class_lines(self, filename, dbg_class):
         path = os.path.join(self.tempdir, filename)
