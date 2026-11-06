@@ -345,10 +345,10 @@ EOF
 		return 1
 	fi
 	out=$(cat $PREFIX/$status_json | jq -c ".sessions|.[].signing")
-	expected='{"cipher":"AES-128-GMAC","degree":"partial"}'
+	expected='{"cipher":"AES-128-CMAC","degree":"partial"}'
 	if [ "$expected" != "$out" ]; then
 		echo "Failed: Unexpected value for sessions.signing in smbstatus --json"
-		echo "Expected: partial(AES-128-GMAC)"
+		echo "Expected: partial(AES-128-CMAC)"
 		echo "Output: $out"
 		return 1
 	fi
