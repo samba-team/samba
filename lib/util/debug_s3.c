@@ -98,7 +98,7 @@ void debug_message(struct messaging_context *msg_ctx,
 		  params_str, (unsigned int)getpid(),
 		  (unsigned int)procid_to_pid(&src)));
 
-	debug_parse_levels(params_str);
+	(void)debug_change_levels(params_str);
 }
 
 /****************************************************************************

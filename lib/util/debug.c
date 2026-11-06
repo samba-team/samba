@@ -1024,6 +1024,24 @@ bool debug_parse_levels(const char *params_str)
 	return true;
 }
 
+/*
+ * Change the debug levels at runtime, for "smbcontrol debug". Class
+ * log files might have been added or removed. Without reopening, a
+ * removed one would stay in use without being rotated and an added
+ * one would not be used. Don't reopen right away, we might not be
+ * root here: smbd children keep the euid of the last user. Leave it
+ * to the next check_log_size(), which only reopens as root.
+ */
+bool debug_change_levels(const char *params_str)
+{
+	bool ok;
+
+	ok = debug_parse_levels(params_str);
+	debug_schedule_reopen_logs();
+
+	return ok;
+}
+
 /* setup for logging of talloc warnings */
 static void talloc_log_fn(const char *msg)
 {

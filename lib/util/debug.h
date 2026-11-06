@@ -375,6 +375,7 @@ void setup_logging(const char *prog_name, enum debug_logtype new_logtype);
 void gfree_debugsyms(void);
 int debug_add_class(const char *classname);
 bool debug_parse_levels(const char *params_str);
+bool debug_change_levels(const char *params_str);
 void debug_setup_talloc_log(void);
 void debug_set_logfile(const char *name);
 void debug_set_settings(struct debug_settings *settings,

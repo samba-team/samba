@@ -190,7 +190,7 @@ static void debug_imessage(struct imessaging_context *msg_ctx,
 		server_id_str_buf(dst, &dst_buf),
 		server_id_str_buf(src, &src_buf));
 
-	debug_parse_levels(params_str);
+	(void)debug_change_levels(params_str);
 }
 
 /****************************************************************************
