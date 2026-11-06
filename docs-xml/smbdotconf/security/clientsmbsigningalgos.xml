@@ -14,9 +14,14 @@
 	will result in SMB2_02 and SMB2_10 being unavailable, as these are the default and only
 	available algorithms for these dialects.
 	</para>
+	<para>Note: AES-128-GMAC is no longer supported, as the way it
+	is specified for SMB3_11 reuses nonces when binding a session
+	to an additional channel, see CVE-2026-126983.
+	It is ignored if it is still listed.
+	</para>
 </description>
 
-<value type="default">AES-128-GMAC, AES-128-CMAC, HMAC-SHA256</value>
+<value type="default">AES-128-CMAC, HMAC-SHA256</value>
 <value type="example">AES-128-CMAC, HMAC-SHA256</value>
 <value type="example">-AES-128-CMAC</value>
 </samba:parameter>

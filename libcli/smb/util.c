@@ -477,7 +477,6 @@ enum smb_encryption_setting smb_encryption_setting_translate(const char *str)
 }
 
 static const struct enum_list enum_smb3_signing_algorithms[] = {
-	{SMB2_SIGNING_AES128_GMAC, "AES-128-GMAC"},
 	{SMB2_SIGNING_AES128_CMAC, "AES-128-CMAC"},
 	{SMB2_SIGNING_HMAC_SHA256, "HMAC-SHA256"},
 	{-1, NULL}

@@ -168,7 +168,7 @@
         "degree": "none"
       },
       "signing": {
-        "cipher": "AES-128-GMAC",
+        "cipher": "AES-128-CMAC",
         "degree": "partial"
       }
     }
@@ -187,7 +187,7 @@
       "machine": "127.0.0.1",
       "connected_at": "2022-04-15T17:30:37+0200",
       "encryption": {
-        "cipher": "AES-128-GMAC",
+        "cipher": "AES-128-GCM",
         "degree": "full"
       },
       "signing": {
