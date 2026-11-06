@@ -1462,7 +1462,6 @@ static void do_one_check_log_size(off_t maxlog, struct debug_class *config)
 	struct stat st;
 	int ret;
 	bool reopen = false;
-	bool ok;
 
 	if (maxlog == 0) {
 		return;
@@ -1470,6 +1469,13 @@ static void do_one_check_log_size(off_t maxlog, struct debug_class *config)
 
 	ret = stat(config->logfile, &st);
 	if (ret != 0) {
+		if (errno == ENOENT) {
+			/*
+			 * Removed by someone else, or we failed to
+			 * reopen it after renaming it below.
+			 */
+			(void)reopen_logs_internal();
+		}
 		return;
 	}
 	if (st.st_size >= maxlog ) {
@@ -1517,12 +1523,12 @@ static void do_one_check_log_size(off_t maxlog, struct debug_class *config)
 		return;
 	}
 
-	ok = reopen_logs_internal();
-	if (ok) {
-		return;
-	}
-	/* We failed to reopen a log - continue using the old name. */
-	(void)rename(name, config->logfile);
+	/*
+	 * If this fails we continue writing to the renamed file, the
+	 * next check will retry via the ENOENT case above. Renaming
+	 * it back would let it grow without limit.
+	 */
+	(void)reopen_logs_internal();
 }
 
 static void do_check_log_size(off_t maxlog)
