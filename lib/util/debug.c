@@ -1398,20 +1398,35 @@ _PUBLIC_ void debug_schedule_reopen_logs(void)
 }
 
 
+/*
+ * "max log size" is in KB. Don't overflow the conversion to bytes,
+ * debug_set_settings() callers can pass any size_t. off_t is 64 bits,
+ * the build makes sure of that.
+ */
+static off_t max_log_bytes(void)
+{
+	size_t max_log_size = state.settings.max_log_size;
+
+	if (max_log_size > INT64_MAX / 1024) {
+		return INT64_MAX;
+	}
+	return (off_t)max_log_size * 1024;
+}
+
 /***************************************************************************
  Check to see if there is any need to check if the logfile has grown too big.
 **************************************************************************/
 
 bool need_to_check_log_size(void)
 {
-	int maxlog;
+	off_t maxlog;
 	size_t i;
 
 	if (debug_count < 100) {
 		return false;
 	}
 
-	maxlog = state.settings.max_log_size * 1024;
+	maxlog = max_log_bytes();
 	if (maxlog <= 0) {
 		debug_count = 0;
 		return false;
@@ -1526,7 +1541,7 @@ void check_log_size( void )
 		return;
 	}
 
-	maxlog = state.settings.max_log_size * 1024;
+	maxlog = max_log_bytes();
 
 	if (state.schedule_reopen_logs) {
 		(void)reopen_logs_internal();
