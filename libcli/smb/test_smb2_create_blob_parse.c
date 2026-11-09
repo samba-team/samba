@@ -40,6 +40,46 @@ static DATA_BLOB alloc_blob(TALLOC_CTX *mem_ctx, size_t len)
 	return blob;
 }
 
+/*
+ * Write a fixed 16-byte SMB2_CREATE_CONTEXT header at byte offset "at"
+ * within "b". Any name/data payload bytes are left to the caller to
+ * fill in separately (or not, if the test doesn't care about their
+ * content).
+ */
+static void set_blob_hdr_at(DATA_BLOB *b,
+			    size_t at,
+			    uint32_t next,
+			    uint16_t name_offset,
+			    uint16_t name_length,
+			    uint16_t data_offset,
+			    uint32_t data_length)
+{
+	uint8_t *p = b->data + at;
+
+	PUSH_LE_U32(p, 0, next);
+	PUSH_LE_U16(p, 4, name_offset);
+	PUSH_LE_U16(p, 6, name_length);
+	PUSH_LE_U16(p, 8, 0); /* reserved */
+	PUSH_LE_U16(p, 10, data_offset);
+	PUSH_LE_U32(p, 12, data_length);
+}
+
+static void set_blob_hdr(DATA_BLOB *b,
+			 uint32_t next,
+			 uint16_t name_offset,
+			 uint16_t name_length,
+			 uint16_t data_offset,
+			 uint32_t data_length)
+{
+	set_blob_hdr_at(b,
+			0,
+			next,
+			name_offset,
+			name_length,
+			data_offset,
+			data_length);
+}
+
 static void test_empty_buffer(void **state)
 {
 	TALLOC_CTX *mem_ctx = talloc_new(NULL);
@@ -143,6 +183,25 @@ static void test_multiple_blobs_roundtrip(void **state)
 	TALLOC_FREE(mem_ctx);
 }
 
+static void test_bad_next_alignment(void **state)
+{
+	TALLOC_CTX *mem_ctx = talloc_new(NULL);
+	struct smb2_create_blobs blobs = {};
+	DATA_BLOB buffer = alloc_blob(mem_ctx, 40);
+	NTSTATUS status;
+
+	/*
+	 * name_end is 20, so 21 would cover the content fine -- were
+	 * it not for failing the "multiple of 8" check.
+	 */
+	set_blob_hdr(&buffer, 21, 16, 4, 0, 0);
+
+	status = smb2_create_blob_parse(mem_ctx, buffer, &blobs);
+	assert_ntstatus_equal(status, NT_STATUS_INVALID_PARAMETER);
+
+	TALLOC_FREE(mem_ctx);
+}
+
 int main(void)
 {
 	const struct CMUnitTest tests[] = {
@@ -150,6 +209,7 @@ int main(void)
 		cmocka_unit_test(test_too_short_buffer),
 		cmocka_unit_test(test_single_blob_roundtrip),
 		cmocka_unit_test(test_multiple_blobs_roundtrip),
+		cmocka_unit_test(test_bad_next_alignment),
 	};
 
 	cmocka_set_message_output(CM_OUTPUT_SUBUNIT);
