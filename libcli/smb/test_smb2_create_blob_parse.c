@@ -458,6 +458,26 @@ static void test_blobs_untouched_on_failure(void **state)
 	TALLOC_FREE(mem_ctx);
 }
 
+static void test_chain_runs_out_of_room(void **state)
+{
+	TALLOC_CTX *mem_ctx = talloc_new(NULL);
+	struct smb2_create_blobs blobs = {};
+	/*
+	 * First blob: name_end=20, so next must be a multiple of 8
+	 * that is >= 20, i.e. 24 at minimum. Only 10 bytes follow
+	 * that, too little for a second header.
+	 */
+	DATA_BLOB buffer = alloc_blob(mem_ctx, 24 + 10);
+	NTSTATUS status;
+
+	set_blob_hdr(&buffer, 24, 16, 4, 0, 0);
+
+	status = smb2_create_blob_parse(mem_ctx, buffer, &blobs);
+	assert_ntstatus_equal(status, NT_STATUS_INVALID_PARAMETER);
+
+	TALLOC_FREE(mem_ctx);
+}
+
 int main(void)
 {
 	const struct CMUnitTest tests[] = {
@@ -479,6 +499,7 @@ int main(void)
 		cmocka_unit_test(test_empty_data_stale_offset_accepted),
 		cmocka_unit_test(test_empty_data_offset_inside_name),
 		cmocka_unit_test(test_blobs_untouched_on_failure),
+		cmocka_unit_test(test_chain_runs_out_of_room),
 	};
 
 	cmocka_set_message_output(CM_OUTPUT_SUBUNIT);
