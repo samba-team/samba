@@ -410,6 +410,30 @@ static void test_empty_data_stale_offset_accepted(void **state)
 	TALLOC_FREE(mem_ctx);
 }
 
+static void test_empty_data_offset_inside_name(void **state)
+{
+	TALLOC_CTX *mem_ctx = talloc_new(NULL);
+	struct smb2_create_blobs blobs = {};
+	DATA_BLOB buffer = alloc_blob(mem_ctx, 24);
+	NTSTATUS status;
+
+	/*
+	 * name_end is 24. MS-SMB2 2.2.13.2: The server MUST ignore
+	 * DataOffset if DataLength is 0, so a data_offset pointing
+	 * into the header is fine.
+	 */
+	set_blob_hdr(&buffer, 0, 16, 8, 8, 0);
+	memcpy(buffer.data + 16, "TAG1TAG2", 8);
+
+	status = smb2_create_blob_parse(mem_ctx, buffer, &blobs);
+	assert_ntstatus_ok(status);
+	assert_int_equal(blobs.num_blobs, 1);
+	assert_string_equal(blobs.blobs[0].tag, "TAG1TAG2");
+	assert_int_equal(blobs.blobs[0].data.length, 0);
+
+	TALLOC_FREE(mem_ctx);
+}
+
 int main(void)
 {
 	const struct CMUnitTest tests[] = {
@@ -429,6 +453,7 @@ int main(void)
 		cmocka_unit_test(test_data_offset_zero_with_data),
 		cmocka_unit_test(test_next_smaller_than_data),
 		cmocka_unit_test(test_empty_data_stale_offset_accepted),
+		cmocka_unit_test(test_empty_data_offset_inside_name),
 	};
 
 	cmocka_set_message_output(CM_OUTPUT_SUBUNIT);
