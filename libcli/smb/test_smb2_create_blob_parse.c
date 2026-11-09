@@ -478,6 +478,31 @@ static void test_chain_runs_out_of_room(void **state)
 	TALLOC_FREE(mem_ctx);
 }
 
+static void test_trailing_garbage_after_last_blob_is_accepted(void **state)
+{
+	TALLOC_CTX *mem_ctx = talloc_new(NULL);
+	struct smb2_create_blobs blobs = {};
+	/*
+	 * The single blob's content ends at 20, "next" is 0 (last
+	 * blob), and there are 14 unclaimed trailing bytes. Nothing
+	 * ever validates those, by design.
+	 */
+	DATA_BLOB buffer = alloc_blob(mem_ctx, 20 + 14);
+	NTSTATUS status;
+
+	set_blob_hdr(&buffer, 0, 16, 4, 0, 0);
+	memcpy(buffer.data + 16, "TAG1", 4);
+
+	status = smb2_create_blob_parse(mem_ctx, buffer, &blobs);
+	assert_ntstatus_ok(status);
+
+	assert_int_equal(blobs.num_blobs, 1);
+	assert_string_equal(blobs.blobs[0].tag, "TAG1");
+	assert_int_equal(blobs.blobs[0].data.length, 0);
+
+	TALLOC_FREE(mem_ctx);
+}
+
 int main(void)
 {
 	const struct CMUnitTest tests[] = {
@@ -500,6 +525,8 @@ int main(void)
 		cmocka_unit_test(test_empty_data_offset_inside_name),
 		cmocka_unit_test(test_blobs_untouched_on_failure),
 		cmocka_unit_test(test_chain_runs_out_of_room),
+		cmocka_unit_test(
+			test_trailing_garbage_after_last_blob_is_accepted),
 	};
 
 	cmocka_set_message_output(CM_OUTPUT_SUBUNIT);
