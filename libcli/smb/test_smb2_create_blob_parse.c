@@ -528,6 +528,51 @@ static void test_trailing_garbage_after_last_blob_is_accepted(void **state)
 	TALLOC_FREE(mem_ctx);
 }
 
+/*
+ * Build the wire form of "n" minimal (4-byte tag, no data) create
+ * context blobs chained together.
+ */
+static DATA_BLOB build_n_minimal_blobs_wire(TALLOC_CTX *mem_ctx, uint32_t n)
+{
+	/*
+	 * Each minimal (4-byte tag, no data) blob takes exactly 24
+	 * bytes on the wire: a 16-byte header, a 4-byte tag, and 4
+	 * bytes of padding to the next 8-byte boundary. Building the
+	 * buffer directly, rather than looping over
+	 * smb2_create_blob_add()/push(), avoids their O(n^2) behaviour
+	 * (each call reallocs by one blob's worth) at the thousands of
+	 * blobs used below.
+	 */
+	const size_t blob_size = 24;
+	DATA_BLOB wire = alloc_blob(mem_ctx, (size_t)n * blob_size);
+	uint32_t i;
+
+	for (i = 0; i < n; i++) {
+		bool last = (i == n - 1);
+		size_t at = (size_t)i * blob_size;
+
+		set_blob_hdr_at(&wire, at, last ? 0 : blob_size, 16, 4, 0, 0);
+		memcpy(wire.data + at + 16, "AAAA", 4);
+	}
+
+	return wire;
+}
+
+static void test_max_blob_count_accepted(void **state)
+{
+	TALLOC_CTX *mem_ctx = talloc_new(NULL);
+	struct smb2_create_blobs blobs = {};
+	uint32_t n = SMB2_CREATE_BLOB_MAX_COUNT;
+	DATA_BLOB wire = build_n_minimal_blobs_wire(mem_ctx, n);
+	NTSTATUS status;
+
+	status = smb2_create_blob_parse(mem_ctx, wire, &blobs);
+	assert_ntstatus_ok(status);
+	assert_int_equal(blobs.num_blobs, n);
+
+	TALLOC_FREE(mem_ctx);
+}
+
 int main(void)
 {
 	const struct CMUnitTest tests[] = {
@@ -553,6 +598,7 @@ int main(void)
 		cmocka_unit_test(test_chain_runs_out_of_room),
 		cmocka_unit_test(
 			test_trailing_garbage_after_last_blob_is_accepted),
+		cmocka_unit_test(test_max_blob_count_accepted),
 	};
 
 	cmocka_set_message_output(CM_OUTPUT_SUBUNIT);
