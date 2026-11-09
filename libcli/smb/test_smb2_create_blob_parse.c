@@ -73,11 +73,40 @@ static void test_too_short_buffer(void **state)
 	TALLOC_FREE(mem_ctx);
 }
 
+static void test_single_blob_roundtrip(void **state)
+{
+	TALLOC_CTX *mem_ctx = talloc_new(NULL);
+	struct smb2_create_blobs out = {};
+	struct smb2_create_blobs in = {};
+	DATA_BLOB tag_data = data_blob_string_const("hello");
+	DATA_BLOB wire = {};
+	NTSTATUS status;
+
+	status = smb2_create_blob_add(mem_ctx, &out, "TAG1", tag_data);
+	assert_ntstatus_ok(status);
+
+	status = smb2_create_blob_push(mem_ctx, &wire, out);
+	assert_ntstatus_ok(status);
+
+	status = smb2_create_blob_parse(mem_ctx, wire, &in);
+	assert_ntstatus_ok(status);
+
+	assert_int_equal(in.num_blobs, 1);
+	assert_string_equal(in.blobs[0].tag, "TAG1");
+	assert_int_equal(in.blobs[0].data.length, tag_data.length);
+	assert_memory_equal(in.blobs[0].data.data,
+			    tag_data.data,
+			    tag_data.length);
+
+	TALLOC_FREE(mem_ctx);
+}
+
 int main(void)
 {
 	const struct CMUnitTest tests[] = {
 		cmocka_unit_test(test_empty_buffer),
 		cmocka_unit_test(test_too_short_buffer),
+		cmocka_unit_test(test_single_blob_roundtrip),
 	};
 
 	cmocka_set_message_output(CM_OUTPUT_SUBUNIT);
