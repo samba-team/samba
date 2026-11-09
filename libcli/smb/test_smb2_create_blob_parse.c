@@ -293,6 +293,32 @@ static void test_data_out_of_bounds(void **state)
 	TALLOC_FREE(mem_ctx);
 }
 
+static void test_data_end_wraps_uint32(void **state)
+{
+	TALLOC_CTX *mem_ctx = talloc_new(NULL);
+	struct smb2_create_blobs blobs = {};
+	DATA_BLOB buffer = alloc_blob(mem_ctx, 48);
+	NTSTATUS status;
+
+	/*
+	 * data_offset + data_length is 0x100000010 and wraps to 16 in
+	 * uint32_t. A wrapped data_end is below name_end (20), so it
+	 * must not be able to make the "next" check (next=24) pass
+	 * and have the valid second blob at 24 accepted with a
+	 * 4GB data_length.
+	 */
+	set_blob_hdr_at(&buffer, 0, 24, 16, 4, 24, 0xFFFFFFF8);
+	memcpy(buffer.data + 16, "TAG1", 4);
+	set_blob_hdr_at(&buffer, 24, 0, 16, 4, 0, 0);
+	memcpy(buffer.data + 24 + 16, "TAG2", 4);
+
+	status = smb2_create_blob_parse(mem_ctx, buffer, &blobs);
+	assert_ntstatus_equal(status, NT_STATUS_INVALID_PARAMETER);
+	assert_int_equal(blobs.num_blobs, 0);
+
+	TALLOC_FREE(mem_ctx);
+}
+
 int main(void)
 {
 	const struct CMUnitTest tests[] = {
@@ -307,6 +333,7 @@ int main(void)
 		cmocka_unit_test(test_bad_data_offset_alignment),
 		cmocka_unit_test(test_data_overlaps_name),
 		cmocka_unit_test(test_data_out_of_bounds),
+		cmocka_unit_test(test_data_end_wraps_uint32),
 	};
 
 	cmocka_set_message_output(CM_OUTPUT_SUBUNIT);
