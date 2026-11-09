@@ -202,6 +202,21 @@ static void test_bad_next_alignment(void **state)
 	TALLOC_FREE(mem_ctx);
 }
 
+static void test_bad_name_offset(void **state)
+{
+	TALLOC_CTX *mem_ctx = talloc_new(NULL);
+	struct smb2_create_blobs blobs = {};
+	DATA_BLOB buffer = alloc_blob(mem_ctx, 24);
+	NTSTATUS status;
+
+	set_blob_hdr(&buffer, 0, 8, 4, 0, 0);
+
+	status = smb2_create_blob_parse(mem_ctx, buffer, &blobs);
+	assert_ntstatus_equal(status, NT_STATUS_INVALID_PARAMETER);
+
+	TALLOC_FREE(mem_ctx);
+}
+
 int main(void)
 {
 	const struct CMUnitTest tests[] = {
@@ -210,6 +225,7 @@ int main(void)
 		cmocka_unit_test(test_single_blob_roundtrip),
 		cmocka_unit_test(test_multiple_blobs_roundtrip),
 		cmocka_unit_test(test_bad_next_alignment),
+		cmocka_unit_test(test_bad_name_offset),
 	};
 
 	cmocka_set_message_output(CM_OUTPUT_SUBUNIT);
