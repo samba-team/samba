@@ -101,12 +101,55 @@ static void test_single_blob_roundtrip(void **state)
 	TALLOC_FREE(mem_ctx);
 }
 
+static void test_multiple_blobs_roundtrip(void **state)
+{
+	TALLOC_CTX *mem_ctx = talloc_new(NULL);
+	struct smb2_create_blobs out = {};
+	struct smb2_create_blobs in = {};
+	DATA_BLOB one = data_blob_string_const("one");
+	DATA_BLOB three = data_blob_string_const("three!!");
+	DATA_BLOB wire = {};
+	NTSTATUS status;
+
+	status = smb2_create_blob_add(mem_ctx, &out, "AAAA", one);
+	assert_ntstatus_ok(status);
+
+	/* A blob with no data at all. */
+	status = smb2_create_blob_add(mem_ctx, &out, "BBBB", data_blob_null);
+	assert_ntstatus_ok(status);
+
+	status = smb2_create_blob_add(mem_ctx, &out, "CCCCCCC", three);
+	assert_ntstatus_ok(status);
+
+	status = smb2_create_blob_push(mem_ctx, &wire, out);
+	assert_ntstatus_ok(status);
+
+	status = smb2_create_blob_parse(mem_ctx, wire, &in);
+	assert_ntstatus_ok(status);
+
+	assert_int_equal(in.num_blobs, 3);
+
+	assert_string_equal(in.blobs[0].tag, "AAAA");
+	assert_int_equal(in.blobs[0].data.length, one.length);
+	assert_memory_equal(in.blobs[0].data.data, one.data, one.length);
+
+	assert_string_equal(in.blobs[1].tag, "BBBB");
+	assert_int_equal(in.blobs[1].data.length, 0);
+
+	assert_string_equal(in.blobs[2].tag, "CCCCCCC");
+	assert_int_equal(in.blobs[2].data.length, three.length);
+	assert_memory_equal(in.blobs[2].data.data, three.data, three.length);
+
+	TALLOC_FREE(mem_ctx);
+}
+
 int main(void)
 {
 	const struct CMUnitTest tests[] = {
 		cmocka_unit_test(test_empty_buffer),
 		cmocka_unit_test(test_too_short_buffer),
 		cmocka_unit_test(test_single_blob_roundtrip),
+		cmocka_unit_test(test_multiple_blobs_roundtrip),
 	};
 
 	cmocka_set_message_output(CM_OUTPUT_SUBUNIT);
