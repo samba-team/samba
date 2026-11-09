@@ -587,6 +587,53 @@ static void test_too_many_blobs_rejected(void **state)
 	TALLOC_FREE(mem_ctx);
 }
 
+/*
+ * "num_blobs" blobs, each with a payload_size (name_length +
+ * data_length + 1) of "payload_size". Used to land exactly on, or one
+ * past, the total-bytes cap, either with one blob or summed up.
+ */
+static DATA_BLOB build_blobs_with_payload_size(TALLOC_CTX *mem_ctx,
+					       size_t payload_size,
+					       size_t num_blobs)
+{
+	struct smb2_create_blobs blobs = {};
+	DATA_BLOB wire = {};
+	DATA_BLOB data = {};
+	NTSTATUS status;
+	size_t i;
+
+	/* payload_size == name_length(4) + data_length + 1 */
+	data = data_blob_talloc_zero(mem_ctx, payload_size - 4 - 1);
+	assert_non_null(data.data);
+
+	for (i = 0; i < num_blobs; i++) {
+		status = smb2_create_blob_add(mem_ctx, &blobs, "AAAA", data);
+		assert_ntstatus_ok(status);
+	}
+
+	status = smb2_create_blob_push(mem_ctx, &wire, blobs);
+	assert_ntstatus_ok(status);
+
+	return wire;
+}
+
+static void test_max_payload_bytes_accepted(void **state)
+{
+	TALLOC_CTX *mem_ctx = talloc_new(NULL);
+	struct smb2_create_blobs blobs = {};
+	size_t payload_size = SMB2_CREATE_BLOB_MAX_TOTAL_BYTES;
+	DATA_BLOB wire = build_blobs_with_payload_size(mem_ctx,
+						       payload_size,
+						       1);
+	NTSTATUS status;
+
+	status = smb2_create_blob_parse(mem_ctx, wire, &blobs);
+	assert_ntstatus_ok(status);
+	assert_int_equal(blobs.num_blobs, 1);
+
+	TALLOC_FREE(mem_ctx);
+}
+
 int main(void)
 {
 	const struct CMUnitTest tests[] = {
@@ -614,6 +661,7 @@ int main(void)
 			test_trailing_garbage_after_last_blob_is_accepted),
 		cmocka_unit_test(test_max_blob_count_accepted),
 		cmocka_unit_test(test_too_many_blobs_rejected),
+		cmocka_unit_test(test_max_payload_bytes_accepted),
 	};
 
 	cmocka_set_message_output(CM_OUTPUT_SUBUNIT);
