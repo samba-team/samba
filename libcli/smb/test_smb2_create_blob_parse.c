@@ -31,6 +31,15 @@
 #include "lib/util/bytearray.h"
 #include "libcli/smb/smb2_create_blob.h"
 
+static DATA_BLOB alloc_blob(TALLOC_CTX *mem_ctx, size_t len)
+{
+	DATA_BLOB blob = data_blob_talloc_zero(mem_ctx, len);
+
+	assert_non_null(blob.data);
+
+	return blob;
+}
+
 static void test_empty_buffer(void **state)
 {
 	TALLOC_CTX *mem_ctx = talloc_new(NULL);
@@ -45,10 +54,30 @@ static void test_empty_buffer(void **state)
 	TALLOC_FREE(mem_ctx);
 }
 
+static void test_too_short_buffer(void **state)
+{
+	TALLOC_CTX *mem_ctx = talloc_new(NULL);
+	static const size_t lens[] = {1, 8, 15};
+	size_t i;
+
+	for (i = 0; i < ARRAY_SIZE(lens); i++) {
+		struct smb2_create_blobs blobs = {};
+		DATA_BLOB buffer = alloc_blob(mem_ctx, lens[i]);
+		NTSTATUS status;
+
+		status = smb2_create_blob_parse(mem_ctx, buffer, &blobs);
+		assert_ntstatus_equal(status, NT_STATUS_INVALID_PARAMETER);
+		TALLOC_FREE(buffer.data);
+	}
+
+	TALLOC_FREE(mem_ctx);
+}
+
 int main(void)
 {
 	const struct CMUnitTest tests[] = {
 		cmocka_unit_test(test_empty_buffer),
+		cmocka_unit_test(test_too_short_buffer),
 	};
 
 	cmocka_set_message_output(CM_OUTPUT_SUBUNIT);
