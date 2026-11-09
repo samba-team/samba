@@ -384,6 +384,32 @@ static void test_next_smaller_than_data(void **state)
 	TALLOC_FREE(mem_ctx);
 }
 
+static void test_empty_data_stale_offset_accepted(void **state)
+{
+	TALLOC_CTX *mem_ctx = talloc_new(NULL);
+	struct smb2_create_blobs blobs = {};
+	DATA_BLOB buffer = alloc_blob(mem_ctx, 48);
+	NTSTATUS status;
+
+	/*
+	 * Empty data does not occupy space, so a data_offset pointing
+	 * beyond "next" must not make the chain invalid.
+	 */
+	set_blob_hdr_at(&buffer, 0, 24, 16, 4, 40, 0);
+	memcpy(buffer.data + 16, "TAG1", 4);
+	set_blob_hdr_at(&buffer, 24, 0, 16, 4, 0, 0);
+	memcpy(buffer.data + 24 + 16, "TAG2", 4);
+
+	status = smb2_create_blob_parse(mem_ctx, buffer, &blobs);
+	assert_ntstatus_ok(status);
+	assert_int_equal(blobs.num_blobs, 2);
+	assert_string_equal(blobs.blobs[0].tag, "TAG1");
+	assert_int_equal(blobs.blobs[0].data.length, 0);
+	assert_string_equal(blobs.blobs[1].tag, "TAG2");
+
+	TALLOC_FREE(mem_ctx);
+}
+
 int main(void)
 {
 	const struct CMUnitTest tests[] = {
@@ -402,6 +428,7 @@ int main(void)
 		cmocka_unit_test(test_next_smaller_than_content),
 		cmocka_unit_test(test_data_offset_zero_with_data),
 		cmocka_unit_test(test_next_smaller_than_data),
+		cmocka_unit_test(test_empty_data_stale_offset_accepted),
 	};
 
 	cmocka_set_message_output(CM_OUTPUT_SUBUNIT);
