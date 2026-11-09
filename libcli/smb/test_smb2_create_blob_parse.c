@@ -319,6 +319,31 @@ static void test_data_end_wraps_uint32(void **state)
 	TALLOC_FREE(mem_ctx);
 }
 
+static void test_next_smaller_than_content(void **state)
+{
+	TALLOC_CTX *mem_ctx = talloc_new(NULL);
+	struct smb2_create_blobs blobs = {};
+	DATA_BLOB buffer = alloc_blob(mem_ctx, 40);
+	NTSTATUS status;
+
+	/*
+	 * Blob 1's name_end is 20, so next=16 is 8-aligned and within
+	 * "remaining", but does not cover the name. It lands exactly
+	 * on a second, otherwise perfectly well-formed, terminal blob
+	 * squatting inside blob 1's own name. Without the "next covers
+	 * name+data" check, this buffer would parse as two valid
+	 * blobs instead of being rejected.
+	 */
+	set_blob_hdr_at(&buffer, 0, 16, 16, 4, 0, 0);
+	set_blob_hdr_at(&buffer, 16, 0, 16, 4, 0, 0);
+	memcpy(buffer.data + 16 + 16, "TAG2", 4);
+
+	status = smb2_create_blob_parse(mem_ctx, buffer, &blobs);
+	assert_ntstatus_equal(status, NT_STATUS_INVALID_PARAMETER);
+
+	TALLOC_FREE(mem_ctx);
+}
+
 int main(void)
 {
 	const struct CMUnitTest tests[] = {
@@ -334,6 +359,7 @@ int main(void)
 		cmocka_unit_test(test_data_overlaps_name),
 		cmocka_unit_test(test_data_out_of_bounds),
 		cmocka_unit_test(test_data_end_wraps_uint32),
+		cmocka_unit_test(test_next_smaller_than_content),
 	};
 
 	cmocka_set_message_output(CM_OUTPUT_SUBUNIT);
