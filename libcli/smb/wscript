@@ -71,6 +71,11 @@ def build(bld):
                      deps='cmocka cli_smb_common',
                      for_selftest=True)
 
+    bld.SAMBA_BINARY('test_smb2_create_blob_parse',
+                     source='test_smb2_create_blob_parse.c',
+                     deps='cmocka cli_smb_common',
+                     for_selftest=True)
+
     bld.SAMBA_PYTHON('py_reparse_symlink',
                      source='py_reparse_symlink.c',
                      deps='cli_smb_common',

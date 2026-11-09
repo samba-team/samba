@@ -528,6 +528,8 @@ plantestsuite("samba.unittests.smb1cli_session", "none",
               [os.path.join(bindir(), "default/libcli/smb/test_smb1cli_session")])
 plantestsuite("samba.unittests.smb_util_translate", "none",
               [os.path.join(bindir(), "default/libcli/smb/test_util_translate")])
+plantestsuite("samba.unittests.smb2_create_blob_parse", "none",
+              [os.path.join(bindir(), "default/libcli/smb/test_smb2_create_blob_parse")])
 
 plantestsuite(
     "samba.unittests.memset_explicit",
