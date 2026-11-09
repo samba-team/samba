@@ -634,6 +634,22 @@ static void test_max_payload_bytes_accepted(void **state)
 	TALLOC_FREE(mem_ctx);
 }
 
+static void test_too_much_payload_bytes_rejected(void **state)
+{
+	TALLOC_CTX *mem_ctx = talloc_new(NULL);
+	struct smb2_create_blobs blobs = {};
+	size_t payload_size = SMB2_CREATE_BLOB_MAX_TOTAL_BYTES + 1;
+	DATA_BLOB wire = build_blobs_with_payload_size(mem_ctx,
+						       payload_size,
+						       1);
+	NTSTATUS status;
+
+	status = smb2_create_blob_parse(mem_ctx, wire, &blobs);
+	assert_ntstatus_equal(status, NT_STATUS_INVALID_PARAMETER);
+
+	TALLOC_FREE(mem_ctx);
+}
+
 int main(void)
 {
 	const struct CMUnitTest tests[] = {
@@ -662,6 +678,7 @@ int main(void)
 		cmocka_unit_test(test_max_blob_count_accepted),
 		cmocka_unit_test(test_too_many_blobs_rejected),
 		cmocka_unit_test(test_max_payload_bytes_accepted),
+		cmocka_unit_test(test_too_much_payload_bytes_rejected),
 	};
 
 	cmocka_set_message_output(CM_OUTPUT_SUBUNIT);
