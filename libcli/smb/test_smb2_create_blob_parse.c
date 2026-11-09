@@ -344,6 +344,25 @@ static void test_next_smaller_than_content(void **state)
 	TALLOC_FREE(mem_ctx);
 }
 
+static void test_data_offset_zero_with_data(void **state)
+{
+	TALLOC_CTX *mem_ctx = talloc_new(NULL);
+	struct smb2_create_blobs blobs = {};
+	DATA_BLOB buffer = alloc_blob(mem_ctx, 40);
+	NTSTATUS status;
+
+	/*
+	 * data_offset 0 with data_length != 0 would hand out the
+	 * context's own header and name as "data".
+	 */
+	set_blob_hdr(&buffer, 0, 16, 4, 0, 4);
+
+	status = smb2_create_blob_parse(mem_ctx, buffer, &blobs);
+	assert_ntstatus_equal(status, NT_STATUS_INVALID_PARAMETER);
+
+	TALLOC_FREE(mem_ctx);
+}
+
 int main(void)
 {
 	const struct CMUnitTest tests[] = {
@@ -360,6 +379,7 @@ int main(void)
 		cmocka_unit_test(test_data_out_of_bounds),
 		cmocka_unit_test(test_data_end_wraps_uint32),
 		cmocka_unit_test(test_next_smaller_than_content),
+		cmocka_unit_test(test_data_offset_zero_with_data),
 	};
 
 	cmocka_set_message_output(CM_OUTPUT_SUBUNIT);
