@@ -434,6 +434,30 @@ static void test_empty_data_offset_inside_name(void **state)
 	TALLOC_FREE(mem_ctx);
 }
 
+static void test_blobs_untouched_on_failure(void **state)
+{
+	TALLOC_CTX *mem_ctx = talloc_new(NULL);
+	struct smb2_create_blobs blobs = {};
+	DATA_BLOB buffer = alloc_blob(mem_ctx, 48);
+	NTSTATUS status;
+
+	/*
+	 * The first blob is valid, the second one has a bad
+	 * name_offset. Nothing of the first one must show up in
+	 * "blobs".
+	 */
+	set_blob_hdr_at(&buffer, 0, 24, 16, 4, 0, 0);
+	memcpy(buffer.data + 16, "TAG1", 4);
+	set_blob_hdr_at(&buffer, 24, 0, 8, 4, 0, 0);
+
+	status = smb2_create_blob_parse(mem_ctx, buffer, &blobs);
+	assert_ntstatus_equal(status, NT_STATUS_INVALID_PARAMETER);
+	assert_int_equal(blobs.num_blobs, 0);
+	assert_null(blobs.blobs);
+
+	TALLOC_FREE(mem_ctx);
+}
+
 int main(void)
 {
 	const struct CMUnitTest tests[] = {
@@ -454,6 +478,7 @@ int main(void)
 		cmocka_unit_test(test_next_smaller_than_data),
 		cmocka_unit_test(test_empty_data_stale_offset_accepted),
 		cmocka_unit_test(test_empty_data_offset_inside_name),
+		cmocka_unit_test(test_blobs_untouched_on_failure),
 	};
 
 	cmocka_set_message_output(CM_OUTPUT_SUBUNIT);
