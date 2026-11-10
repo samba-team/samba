@@ -310,15 +310,15 @@ class DCKeytabTests(TestCaseInTempDir):
         found = 0
         for entry in keytab_set:
             (principal, enctype, kvno, key) = entry
-            if principal == new_principal and enctype == credentials.ENCTYPE_AES128_CTS_HMAC_SHA1_96:
+            if principal == new_principal and enctype == credentials.ENCTYPE_AES256_CTS_HMAC_SHA1_96:
                 found += 1
 
         # We exported the previous keys into the keytab...
         self.assertEqual(found, 4)
 
-        # confirm at least 12 keys (4 changes, 1 in orig export and 3
-        # history in 2nd export, 3 enctypes) were exported
-        self.assertGreaterEqual(len(keytab_set), 12)
+        # confirm at least 4 keys (4 changes, 1 in orig export and 3
+        # history in 2nd export, 1 enctype) were exported
+        self.assertGreaterEqual(len(keytab_set), 4)
 
     def test_export_keytab_change3_update_only_current_keep(self):
         new_principal=f"keytab_testuser@{self.creds.get_realm()}"
@@ -359,15 +359,15 @@ class DCKeytabTests(TestCaseInTempDir):
         found = 0
         for entry in keytab_set:
             (principal, enctype, kvno, key) = entry
-            if principal == new_principal and enctype == credentials.ENCTYPE_AES128_CTS_HMAC_SHA1_96:
+            if principal == new_principal and enctype == credentials.ENCTYPE_AES256_CTS_HMAC_SHA1_96:
                 found += 1
 
         # By default previous keys are not exported into the keytab.
         self.assertEqual(found, 2)
 
-        # confirm at least 6 keys (1 change, 1 in orig export
-        # both with 3 enctypes) were exported
-        self.assertGreaterEqual(len(keytab_set), 6)
+        # confirm at least 2 keys (1 change, 1 in orig export
+        # both with 1 enctype) were exported
+        self.assertGreaterEqual(len(keytab_set), 2)
 
     def test_export_keytab_change2_export2_update_keep(self):
         new_principal=f"keytab_testuser@{self.creds.get_realm()}"
@@ -403,14 +403,14 @@ class DCKeytabTests(TestCaseInTempDir):
         found = 0
         for entry in keytab_set:
             (principal, enctype, kvno, key) = entry
-            if principal == new_principal and enctype == credentials.ENCTYPE_AES128_CTS_HMAC_SHA1_96:
+            if principal == new_principal and enctype == credentials.ENCTYPE_AES256_CTS_HMAC_SHA1_96:
                 found += 1
 
         # This covers the simple case, one export per password change
         self.assertEqual(found, 3)
 
-        # confirm at least 9 keys (3 exports, 3 enctypes) were exported
-        self.assertGreaterEqual(len(keytab_set), 9)
+        # confirm at least 3 keys (3 exports, 1 enctype) were exported
+        self.assertGreaterEqual(len(keytab_set), 3)
 
     def test_export_keytab_not_a_dir(self):
         net = Net(None, self.lp)
@@ -545,7 +545,9 @@ class DCKeytabTests(TestCaseInTempDir):
 
         local_enctypes = set(local_keys.keys())
 
-        self.assertLessEqual(remote_enctypes, local_enctypes)
+        # Check that at least the AES256 key was generated
+        self.assertLessEqual({credentials.ENCTYPE_AES256_CTS_HMAC_SHA1_96},
+                             local_enctypes)
 
         common_enctypes = remote_enctypes & local_enctypes
 

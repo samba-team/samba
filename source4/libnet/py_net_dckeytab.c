@@ -50,7 +50,7 @@ static PyObject *py_net_export_keytab(py_net_Object *self, PyObject *args, PyObj
 	int keep_stale_entries = false;
 	int only_current_keys = false;
 	int as_for_AS_REQ = false;
-	int include_weaker_keys = true;
+	int include_weaker_keys = false;
 
 	if (!PyArg_ParseTupleAndKeywords(args, kwargs, "s|Ozpppp:export_keytab", discard_const_p(char *, kwnames),
 					 &r.in.keytab_name,
@@ -99,7 +99,7 @@ static PyObject *py_net_export_keytab(py_net_Object *self, PyObject *args, PyObj
 static const char py_net_export_keytab_doc[] =
 	"export_keytab(keytab, samdb=None, principal=None, "
 	"keep_stale_entries=False, only_current_keys=False, "
-	"as_for_AS_REQ=False, include_weaker_keys=True)\n\n"
+	"as_for_AS_REQ=False, include_weaker_keys=False)\n\n"
 	"Export the DC keytab to a keytab file.\n\n"
 	"Pass as_for_AS_REQ=True to simulate the combination of flags normally "
 	"utilized for an AS‐REQ. Samba’s testsuite uses this to verify which "

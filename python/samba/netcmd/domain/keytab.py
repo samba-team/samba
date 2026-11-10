@@ -50,6 +50,9 @@ else:
             Option("--only-current-keys",
                    help="This avoids exporting old and older keys (useful for keytabs used by kinit)",
                    action="store_true"),
+            Option("--include-weaker-keys",
+                   help="include obsolete encryption keys in keytab",
+                   action="store_true"),
         ]
 
         takes_args = ["keytab"]
@@ -62,7 +65,8 @@ else:
                 hostopts=None,
                 principal=None,
                 keep_stale_entries=None,
-                only_current_keys=None):
+                only_current_keys=None,
+                include_weaker_keys=None):
             lp = sambaopts.get_loadparm()
             net = Net(None, lp)
             samdb = self.ldb_connect(hostopts, sambaopts, credopts)
@@ -71,6 +75,7 @@ else:
                                   keytab=keytab,
                                   principal=principal,
                                   keep_stale_entries=keep_stale_entries,
-                                  only_current_keys=only_current_keys)
+                                  only_current_keys=only_current_keys,
+                                  include_weaker_keys=include_weaker_keys)
             except NTSTATUSError as error:
                 raise CommandError(f"Failed to export domain keys into keytab {keytab}: {error.args[1]}")

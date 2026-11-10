@@ -40,21 +40,10 @@ SMBCLIENT_UNC="//${SERVER}/tmp"
 TEST_USER="$(mktemp -u keytabtest-XXXXXX)"
 TEST_PASSWORD=testPaSS@01%
 
-EXPECTED_NKEYS=3
-EXPECTED_NKEYS_WITH_OLD=6
+EXPECTED_NKEYS=1
+EXPECTED_NKEYS_WITH_OLD=2
 
-# MIT
 kbase="$(basename "${samba_kinit}")"
-if [ "${kbase}" != "samba4kinit" ]; then
-	krb5_version="$(krb5-config --version | cut -d ' ' -f 4)"
-	krb5_major_version="$(echo "${krb5_version}" | awk -F. '{ print $1; }')"
-	krb5_minor_version="$(echo "${krb5_version}" | awk -F. '{ print $2; }')"
-
-	# MIT Kerberos < 1.18 has support for DES keys
-	if [ "${krb5_major_version}" -eq 1 ] && [ "${krb5_minor_version}" -lt 18 ]; then
-		EXPECTED_NKEYS=5
-	fi
-fi # MIT
 
 if [ "${kbase}" = "samba4kinit" ]; then
 	# HEIMDAL

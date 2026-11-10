@@ -1608,10 +1608,8 @@ class GmsaTests(GkdiBaseTest, KDCBaseTest):
         keytab_set = keytab_as_set(keytab_bytes)
         exported_etypes = {entry[1] for entry in keytab_set}
 
-        # Ensure that the AES keys were exported.
-        self.assertLessEqual(
-            {kcrypto.Enctype.AES256, kcrypto.Enctype.AES128}, exported_etypes
-        )
+        # Ensure that the AES256 key was exported.
+        self.assertIn(kcrypto.Enctype.AES256, exported_etypes)
 
         def fill_keytab(
             creds: KerberosCredentials,
