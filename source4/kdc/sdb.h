@@ -194,5 +194,6 @@ krb5_error_code sdb_entry_set_session_etypes(struct sdb_entry *s,
 					     bool add_aes256,
 					     bool add_aes128,
 					     bool add_rc4);
+krb5_error_code sdb_entry_retain_strongest_key(struct sdb_entry *entry);
 
 #endif /* _KDC_SDB_H_ */

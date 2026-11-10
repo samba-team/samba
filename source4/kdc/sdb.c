@@ -279,3 +279,117 @@ krb5_error_code sdb_entry_set_session_etypes(struct sdb_entry *s,
 
 	return 0;
 }
+
+static krb5_enctype sdb_keys_strongest_enctype(const struct sdb_keys *keys)
+{
+	krb5_enctype strongest_enctype = ENCTYPE_NULL;
+	unsigned int i = 0;
+
+	for (i = 0; i < keys->len; ++i) {
+		const krb5_enctype enctype = KRB5_KEY_TYPE(&keys->val[i].key);
+		int cmp;
+
+		cmp = krb5_enctype_strength_cmp(enctype, strongest_enctype);
+		if (cmp < 0) {
+			strongest_enctype = enctype;
+		}
+	}
+
+	return strongest_enctype;
+}
+
+static krb5_error_code sdb_keys_retain_strongest(struct sdb_keys *keys)
+{
+	krb5_enctype strongest_enctype = ENCTYPE_NULL;
+	unsigned int i = 0;
+	unsigned int num_del = 0;
+
+	strongest_enctype = sdb_keys_strongest_enctype(keys);
+
+	/* Remove each entry with a weaker enctype. */
+	for (i = 0; i < keys->len; ++i) {
+		const krb5_enctype enctype = KRB5_KEY_TYPE(&keys->val[i].key);
+
+		if (enctype != strongest_enctype) {
+			sdb_key_free(&keys->val[i]);
+			++num_del;
+		} else if (num_del) {
+			keys->val[i - num_del] = keys->val[i];
+		}
+	}
+
+	keys->len -= num_del;
+	return 0;
+}
+
+static krb5_enctype sdb_etypes_strongest_enctype(
+	const struct sdb_etypes *etypes)
+{
+	krb5_enctype strongest_enctype = ENCTYPE_NULL;
+	unsigned int i = 0;
+
+	for (i = 0; i < etypes->len; ++i) {
+		const krb5_enctype enctype = etypes->val[i];
+		int cmp;
+
+		cmp = krb5_enctype_strength_cmp(enctype, strongest_enctype);
+		if (cmp < 0) {
+			strongest_enctype = enctype;
+		}
+	}
+
+	return strongest_enctype;
+}
+
+static krb5_error_code sdb_etypes_retain_strongest(struct sdb_etypes *etypes)
+{
+	krb5_enctype strongest_enctype = ENCTYPE_NULL;
+	unsigned int i = 0;
+	unsigned int num_del = 0;
+
+	strongest_enctype = sdb_etypes_strongest_enctype(etypes);
+
+	/* Remove each entry with a weaker enctype. */
+	for (i = 0; i < etypes->len; ++i) {
+		if (etypes->val[i] != strongest_enctype) {
+			++num_del;
+		} else if (num_del) {
+			etypes->val[i - num_del] = etypes->val[i];
+		}
+	}
+
+	etypes->len -= num_del;
+	return 0;
+}
+
+/*
+ * Filter out all keys besides the strongest.
+ */
+krb5_error_code sdb_entry_retain_strongest_key(struct sdb_entry *entry)
+{
+	krb5_error_code ret = 0;
+
+	ret = sdb_keys_retain_strongest(&entry->keys);
+	if (ret) {
+		return ret;
+	}
+
+	if (entry->etypes != NULL) {
+		ret = sdb_etypes_retain_strongest(entry->etypes);
+		if (ret) {
+			return ret;
+		}
+	}
+
+	ret = sdb_keys_retain_strongest(&entry->old_keys);
+	if (ret) {
+		return ret;
+	}
+
+	ret = sdb_keys_retain_strongest(&entry->older_keys);
+	if (ret) {
+		return ret;
+	}
+
+	return 0;
+}
