@@ -437,6 +437,59 @@ class ConfidentialAttrTest(ConfidentialAttrCommon):
         # sanity-check we haven't hidden the attribute from the admin as well
         self.assert_attr_visible_to_admin()
 
+    def test_search_with_bitwise_matching_rules(self):
+        """Checks the bitwise matching rules don't disclose a confidential
+        attribute"""
+
+        # the bitwise matching rules compare integers, so this test uses an
+        # integer attribute instead of self.conf_attr
+        bit_attr = "uidNumber"
+        res = self.ldb_admin.search(
+            self.schema_dn, scope=SCOPE_SUBTREE,
+            expression="(lDAPDisplayName={0})".format(bit_attr),
+            attrs=['searchFlags'])
+        self.assertEqual(1, len(res))
+        bit_attr_dn = str(res[0].dn)
+        old_flags = int(res[0].get('searchFlags', idx=0) or 0)
+        self.assertEqual(0, old_flags & SEARCH_FLAG_CONFIDENTIAL)
+
+        # 42 is 0b101010
+        bit_value = 42
+        self.add_attr(self.conf_dn, bit_attr, str(bit_value))
+
+        and_rule = "1.2.840.113556.1.4.803"
+        or_rule = "1.2.840.113556.1.4.804"
+        matching = ["({0}:{1}:=2)".format(bit_attr, and_rule),
+                    "({0}:{1}:=42)".format(bit_attr, and_rule),
+                    "({0}:{1}:=3)".format(bit_attr, or_rule),
+                    "({0}={1})".format(bit_attr, bit_value)]
+        # 1 and 21 (0b010101) share no bits with the value
+        non_matching = ["({0}:{1}:=1)".format(bit_attr, and_rule),
+                        "({0}:{1}:=21)".format(bit_attr, or_rule)]
+
+        # while the attribute is not confidential, an ordinary user can match
+        # on it
+        for expr in matching:
+            self.assert_search_result(1, expr, self.ldb_user)
+        for expr in non_matching:
+            self.assert_search_result(0, expr, self.ldb_user)
+
+        # now make the attribute confidential. The user must no longer be able
+        # to tell which bits are set
+        self.addCleanup(self.set_attr_search_flags, bit_attr_dn,
+                        str(old_flags))
+        self.set_attr_search_flags(bit_attr_dn,
+                                   str(old_flags | SEARCH_FLAG_CONFIDENTIAL))
+
+        for expr in matching + non_matching:
+            self.assert_search_result(0, expr, self.ldb_user)
+
+        # sanity-check the admin can still match on the attribute
+        for expr in matching:
+            self.assert_search_result(1, expr, self.ldb_admin)
+        for expr in non_matching:
+            self.assert_search_result(0, expr, self.ldb_admin)
+
     def _test_search_with_allow_acl(self, allow_ace):
         """Checks a ACE with 'CR' rights can override a confidential attr"""
         # make the test attribute confidential and check user can't see it
