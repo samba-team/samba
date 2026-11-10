@@ -458,6 +458,31 @@ static void test_blobs_untouched_on_failure(void **state)
 	TALLOC_FREE(mem_ctx);
 }
 
+static void test_nonempty_blobs_rejected(void **state)
+{
+	TALLOC_CTX *mem_ctx = talloc_new(NULL);
+	struct smb2_create_blobs blobs = {};
+	DATA_BLOB buffer = alloc_blob(mem_ctx, 24);
+	NTSTATUS status;
+
+	set_blob_hdr(&buffer, 0, 16, 4, 0, 0);
+	memcpy(buffer.data + 16, "TAG1", 4);
+
+	/*
+	 * Parsing into a "blobs" that already has entries is a caller
+	 * bug, not bad wire data. "blobs" must stay as it was.
+	 */
+	status = smb2_create_blob_add(mem_ctx, &blobs, "AAAA", data_blob_null);
+	assert_ntstatus_ok(status);
+
+	status = smb2_create_blob_parse(mem_ctx, buffer, &blobs);
+	assert_ntstatus_equal(status, NT_STATUS_INTERNAL_ERROR);
+	assert_int_equal(blobs.num_blobs, 1);
+	assert_string_equal(blobs.blobs[0].tag, "AAAA");
+
+	TALLOC_FREE(mem_ctx);
+}
+
 static void test_chain_runs_out_of_room(void **state)
 {
 	TALLOC_CTX *mem_ctx = talloc_new(NULL);
@@ -524,6 +549,7 @@ int main(void)
 		cmocka_unit_test(test_empty_data_stale_offset_accepted),
 		cmocka_unit_test(test_empty_data_offset_inside_name),
 		cmocka_unit_test(test_blobs_untouched_on_failure),
+		cmocka_unit_test(test_nonempty_blobs_rejected),
 		cmocka_unit_test(test_chain_runs_out_of_room),
 		cmocka_unit_test(
 			test_trailing_garbage_after_last_blob_is_accepted),
