@@ -38,6 +38,7 @@ static NTSTATUS sdb_kt_copy(TALLOC_CTX *mem_ctx,
 			    const char *principal,
 			    bool keep_stale_entries,
 			    bool include_historic_keys,
+			    bool include_weaker_keys,
 			    const unsigned sdb_flags,
 			    const char **error_string)
 {
@@ -116,6 +117,19 @@ static NTSTATUS sdb_kt_copy(TALLOC_CTX *mem_ctx,
 				*error_string = talloc_asprintf(mem_ctx,
 								"Failed to remove old principals from keytab: %s\n",
 								*error_string);
+				status = NT_STATUS_UNSUCCESSFUL;
+				goto done;
+			}
+		}
+
+		if (!include_weaker_keys) {
+			code = sdb_entry_retain_strongest_key(&sentry);
+			if (code != 0) {
+				*error_string = talloc_asprintf(
+					mem_ctx,
+					"Failed to strip out weaker keys from "
+					"keytab: %s\n",
+					keytab_name);
 				status = NT_STATUS_UNSUCCESSFUL;
 				goto done;
 			}
@@ -452,6 +466,7 @@ NTSTATUS libnet_export_keytab(struct libnet_context *ctx, TALLOC_CTX *mem_ctx, s
 			     r->in.principal,
 			     keep_stale_entries,
 			     !r->in.only_current_keys,
+			     r->in.include_weaker_keys,
 			     sdb_flags,
 			     &error_string);
 

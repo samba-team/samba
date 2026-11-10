@@ -27,6 +27,7 @@ struct libnet_export_keytab {
 		bool keep_stale_entries;
 		bool only_current_keys;
 		bool as_for_AS_REQ;
+		bool include_weaker_keys;
 	} in;
 	struct {
 		const char *error_string;

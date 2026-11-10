@@ -40,6 +40,7 @@ static PyObject *py_net_export_keytab(py_net_Object *self, PyObject *args, PyObj
 				  "keep_stale_entries",
 				  "only_current_keys",
 				  "as_for_AS_REQ",
+				  "include_weaker_keys",
 				  NULL };
 	NTSTATUS status;
 	/*
@@ -49,20 +50,23 @@ static PyObject *py_net_export_keytab(py_net_Object *self, PyObject *args, PyObj
 	int keep_stale_entries = false;
 	int only_current_keys = false;
 	int as_for_AS_REQ = false;
+	int include_weaker_keys = true;
 
-	if (!PyArg_ParseTupleAndKeywords(args, kwargs, "s|Ozppp:export_keytab", discard_const_p(char *, kwnames),
+	if (!PyArg_ParseTupleAndKeywords(args, kwargs, "s|Ozpppp:export_keytab", discard_const_p(char *, kwnames),
 					 &r.in.keytab_name,
 					 &py_samdb,
 					 &r.in.principal,
 					 &keep_stale_entries,
 					 &only_current_keys,
-					 &as_for_AS_REQ)) {
+					 &as_for_AS_REQ,
+					 &include_weaker_keys)) {
 		return NULL;
 	}
 
 	r.in.keep_stale_entries = keep_stale_entries;
 	r.in.only_current_keys = only_current_keys;
 	r.in.as_for_AS_REQ = as_for_AS_REQ;
+	r.in.include_weaker_keys = include_weaker_keys;
 
 	if (py_samdb == NULL) {
 		r.in.samdb = NULL;
@@ -95,7 +99,7 @@ static PyObject *py_net_export_keytab(py_net_Object *self, PyObject *args, PyObj
 static const char py_net_export_keytab_doc[] =
 	"export_keytab(keytab, samdb=None, principal=None, "
 	"keep_stale_entries=False, only_current_keys=False, "
-	"as_for_AS_REQ=False)\n\n"
+	"as_for_AS_REQ=False, include_weaker_keys=True)\n\n"
 	"Export the DC keytab to a keytab file.\n\n"
 	"Pass as_for_AS_REQ=True to simulate the combination of flags normally "
 	"utilized for an AS‐REQ. Samba’s testsuite uses this to verify which "
