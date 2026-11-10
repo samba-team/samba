@@ -283,60 +283,10 @@ static int samba_kdc_entry_destructor(struct samba_kdc_entry *p)
 	return 0;
 }
 
-/*
- * Sort keys in descending order of strength.
- *
- * Explanation from Greg Hudson:
- *
- * To encrypt tickets only the first returned key is used by the MIT KDC.  The
- * other keys just communicate support for session key enctypes, and aren't
- * really used.  The encryption key for the ticket enc part doesn't have
- * to be of a type requested by the client. The session key enctype is chosen
- * based on the client preference order, limited by the set of enctypes present
- * in the server keys (unless the string attribute is set on the server
- * principal overriding that set).
- */
-
-static int sdb_key_strength_priority(krb5_enctype etype)
-{
-	static const krb5_enctype etype_list[] = {
-		ENCTYPE_AES256_CTS_HMAC_SHA1_96,
-		ENCTYPE_AES128_CTS_HMAC_SHA1_96,
-		ENCTYPE_DES3_CBC_SHA1,
-		ENCTYPE_ARCFOUR_HMAC,
-		ENCTYPE_DES_CBC_MD5,
-		ENCTYPE_DES_CBC_MD4,
-		ENCTYPE_DES_CBC_CRC,
-		ENCTYPE_NULL
-	};
-	int i;
-
-	for (i = 0; i < ARRAY_SIZE(etype_list); i++) {
-		if (etype == etype_list[i]) {
-			break;
-		}
-	}
-
-	return ARRAY_SIZE(etype_list) - i;
-}
-
 static int sdb_key_strength_cmp(const struct sdb_key *k1, const struct sdb_key *k2)
 {
-	int p1 = sdb_key_strength_priority(KRB5_KEY_TYPE(&k1->key));
-	int p2 = sdb_key_strength_priority(KRB5_KEY_TYPE(&k2->key));
-
-	if (p1 == p2) {
-		return 0;
-	}
-
-	if (p1 > p2) {
-		/*
-		 * Higher priority comes first
-		 */
-		return -1;
-	} else {
-		return 1;
-	}
+	return krb5_enctype_strength_cmp(KRB5_KEY_TYPE(&k1->key),
+					 KRB5_KEY_TYPE(&k2->key));
 }
 
 static void samba_kdc_sort_keys(struct sdb_keys *keys)

@@ -4202,6 +4202,62 @@ krb5_error_code smb_krb5_config_cc_default_name(TALLOC_CTX *mem_ctx,
 }
 #endif /* SAMBA4_USES_HEIMDAL */
 
+/*
+ * Sort keys in descending order of strength.
+ *
+ * Explanation from Greg Hudson:
+ *
+ * To encrypt tickets only the first returned key is used by the MIT KDC.  The
+ * other keys just communicate support for session key enctypes, and aren't
+ * really used.  The encryption key for the ticket enc part doesn't have
+ * to be of a type requested by the client. The session key enctype is chosen
+ * based on the client preference order, limited by the set of enctypes present
+ * in the server keys (unless the string attribute is set on the server
+ * principal overriding that set).
+ */
+
+static int krb5_enctype_strength_priority(krb5_enctype etype)
+{
+	static const krb5_enctype etype_list[] = {
+		ENCTYPE_AES256_CTS_HMAC_SHA1_96,
+		ENCTYPE_AES128_CTS_HMAC_SHA1_96,
+		ENCTYPE_DES3_CBC_SHA1,
+		ENCTYPE_ARCFOUR_HMAC,
+		ENCTYPE_DES_CBC_MD5,
+		ENCTYPE_DES_CBC_MD4,
+		ENCTYPE_DES_CBC_CRC,
+		ENCTYPE_NULL
+	};
+	int i;
+
+	for (i = 0; i < ARRAY_SIZE(etype_list); i++) {
+		if (etype == etype_list[i]) {
+			break;
+		}
+	}
+
+	return ARRAY_SIZE(etype_list) - i;
+}
+
+int krb5_enctype_strength_cmp(const krb5_enctype e1, const krb5_enctype e2)
+{
+	int p1 = krb5_enctype_strength_priority(e1);
+	int p2 = krb5_enctype_strength_priority(e2);
+
+	if (p1 == p2) {
+		return 0;
+	}
+
+	if (p1 > p2) {
+		/*
+		 * Higher priority comes first
+		 */
+		return -1;
+	} else {
+		return 1;
+	}
+}
+
 #else /* HAVE_KRB5 */
 /* This saves a few linking headaches */
 int ads_krb5_cli_get_ticket(TALLOC_CTX *mem_ctx,

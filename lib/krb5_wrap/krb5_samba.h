@@ -588,6 +588,8 @@ krb5_error_code smb_krb5_cc_new_unique_memory(krb5_context context,
 krb5_error_code smb_krb5_cc_copy_creds(krb5_context context,
 				       krb5_ccache incc, krb5_ccache outcc);
 
+int krb5_enctype_strength_cmp(const krb5_enctype e1, const krb5_enctype e2);
+
 #endif /* HAVE_KRB5 */
 
 int ads_krb5_cli_get_ticket(TALLOC_CTX *mem_ctx,
