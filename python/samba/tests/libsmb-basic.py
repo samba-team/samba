@@ -27,6 +27,7 @@ import threading
 import sys
 import os
 import random
+import struct
 
 
 class LibsmbTestCase(samba.tests.libsmb.LibsmbTests):
@@ -221,6 +222,61 @@ class LibsmbTestCase(samba.tests.libsmb.LibsmbTests):
                      if f['name'] not in (".", "..")]
             self.assertEqual(names, ["dzdz.lnk"])
             self.assertEqual(c.loadfile(basedir + "\\dzdz.lnk"), b"new")
+        finally:
+            c.deltree(basedir)
+
+    def test_rename_open_case(self):
+        """
+        A rename of an open file to a name differing only in case must
+        give the open the new name, for later renames, the normalized
+        name and delete on close.
+        """
+        c = libsmb.Conn(self.server_ip, "tmp", self.lp, self.creds)
+        basedir = "test_rename_open_case"
+
+        def rename_open(fnum, newname):
+            name = newname.encode("utf-16-le")
+            blob = struct.pack("<B7xQI", 0, 0, len(name)) + name
+            c.sfileinfo(fnum,
+                        libsmb.SMB2_0_INFO_FILE,
+                        libsmb.FSCC_FILE_RENAME_INFORMATION,
+                        blob)
+
+        def normalized_name(fnum):
+            blob = c.qfileinfo(fnum,
+                               libsmb.FSCC_FILE_NORMALIZED_NAME_INFORMATION)
+            (n,) = struct.unpack_from("<I", blob)
+            return blob[4:4 + n].decode("utf-16-le")
+
+        try:
+            c.deltree(basedir)
+        except NTSTATUSError:
+            pass
+        c.mkdir(basedir)
+
+        try:
+            c.savefile(basedir + "\\file", b"content")
+            fnum = c.create(basedir + "\\file",
+                            DesiredAccess=security.SEC_STD_DELETE |
+                            security.SEC_FILE_READ_ATTRIBUTE,
+                            ShareAccess=libsmb.FILE_SHARE_READ |
+                            libsmb.FILE_SHARE_WRITE |
+                            libsmb.FILE_SHARE_DELETE,
+                            CreateDisposition=libsmb.FILE_OPEN)
+            try:
+                rename_open(fnum, basedir + "\\FILE")
+                self.assertEqual(normalized_name(fnum), basedir + "\\FILE")
+
+                rename_open(fnum, basedir + "\\File")
+                self.assertEqual(normalized_name(fnum), basedir + "\\File")
+
+                c.delete_on_close(fnum, 1)
+            finally:
+                c.close(fnum)
+
+            names = [f['name'] for f in c.list(basedir)
+                     if f['name'] not in (".", "..")]
+            self.assertEqual(names, [])
         finally:
             c.deltree(basedir)
 
