@@ -441,19 +441,19 @@ static struct tevent_req *run_debug_send(TALLOC_CTX *mem_ctx,
 	state->run_ctx = run_ctx;
 	state->pid = pid;
 
-	debug_prog = run_event_debug_prog(run_ctx);
-	if (debug_prog == NULL) {
-		tevent_req_done(req);
-		return tevent_req_post(req, ev);
-	}
-
-	if (run_ctx->debug_running) {
-		tevent_req_done(req);
-		return tevent_req_post(req, ev);
-	}
-
 	if (pid == -1) {
 		D_DEBUG("Event script terminated, nothing to debug\n");
+		tevent_req_done(req);
+		return tevent_req_post(req, ev);
+	}
+
+	/*
+	 * Debugging terminates the timed out script.  If it can't be
+	 * debugged, terminate it now, so it doesn't keep running.
+	 */
+	debug_prog = run_event_debug_prog(run_ctx);
+	if (debug_prog == NULL || run_ctx->debug_running) {
+		kill(-pid, SIGKILL);
 		tevent_req_done(req);
 		return tevent_req_post(req, ev);
 	}
@@ -461,6 +461,7 @@ static struct tevent_req *run_debug_send(TALLOC_CTX *mem_ctx,
 	ret = debug_args(state, debug_prog, event_str, pid, &argv);
 	if (ret != 0) {
 		D_ERR("debug_args() failed\n");
+		kill(-pid, SIGKILL);
 		tevent_req_error(req, ret);
 		return tevent_req_post(req, ev);
 	}
@@ -471,6 +472,7 @@ static struct tevent_req *run_debug_send(TALLOC_CTX *mem_ctx,
 	subreq = run_proc_send(state, ev, run_event_run_proc_context(run_ctx),
 			       debug_prog, argv, -1, tevent_timeval_zero());
 	if (tevent_req_nomem(subreq, req)) {
+		kill(-pid, SIGKILL);
 		return tevent_req_post(req, ev);
 	}
 	tevent_req_set_callback(subreq, run_debug_done, req);
@@ -825,6 +827,7 @@ static void run_event_debug(struct tevent_req *req, pid_t pid)
 	if (subreq == NULL) {
 		/* If run debug fails, it's not an error */
 		D_NOTICE("Failed to run event debug\n");
+		kill(-pid, SIGKILL);
 		return;
 	}
 	tevent_req_set_callback(subreq, run_event_debug_done, NULL);
