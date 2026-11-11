@@ -771,6 +771,14 @@ static void run_event_next_script(struct tevent_req *subreq)
 			run_event_fail(req, script, pid);
 			return;
 		}
+
+		/*
+		 * run_proc leaves a timed out script running, so it
+		 * can be debugged.  Debugging also terminates it.
+		 */
+		if (script->summary == -ETIMEDOUT && pid != -1) {
+			run_event_debug(req, pid);
+		}
 	}
 
 	state->index += 1;

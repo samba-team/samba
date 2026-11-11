@@ -3,7 +3,7 @@
 log="${CTDB_BASE}/debug_script.log"
 
 case "$2" in
-"timeout")
+"timeout" | "timeoutall")
 	echo "args: $*" >"$log"
 	;;
 

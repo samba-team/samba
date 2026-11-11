@@ -11,5 +11,9 @@ case "$1" in
 	;;
 "event2") exit 2 ;;
 "timeout3") sleep 99 ;;
+"timeoutall")
+	echo $$ >"${CTDB_BASE}/timeoutall.$(basename "$0").pid"
+	sleep 99
+	;;
 *) exit 0 ;;
 esac
