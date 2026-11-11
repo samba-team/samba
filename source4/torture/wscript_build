@@ -259,6 +259,7 @@ bld.SAMBA_MODULE('TORTURE_LDAP',
             ldap/ldap_sort.c
             ldap/nested_search.c
             ldap/session_expiry.c
+            ldap/extended_response.c
             ''',
 	subsystem='smbtorture',
 	deps='cli-ldap cli_cldap samdb torture ldbsamba CMDLINE_S4',
