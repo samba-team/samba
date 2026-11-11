@@ -1622,7 +1622,7 @@ NTSTATUS ldapsrv_do_call(struct ldapsrv_call *call)
 		case LDAP_TAG_AbandonRequest:
 			log = false;
 			break;
-		case LDAP_TAG_ExtendedResponse: {
+		case LDAP_TAG_ExtendedRequest: {
 			struct ldap_ExtendedRequest *req = &call->request->r.ExtendedRequest;
 			if (strcmp(req->oid, LDB_EXTENDED_START_TLS_OID) == 0) {
 				log = false;
