@@ -144,6 +144,14 @@ static int proc_start(struct proc_context *proc, struct tevent_context *ev,
 		exit(64 + ENOEXEC);
 	}
 
+	/*
+	 * Also create the process group here, so it exists before
+	 * anything signals it, even if the child hasn't run yet.  If
+	 * the child has already exec'ed, this fails, but the child
+	 * has created the process group.
+	 */
+	(void)setpgid(proc->pid, proc->pid);
+
 	close(fd[1]);
 
 	proc->fd = fd[0];
