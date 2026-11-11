@@ -146,7 +146,7 @@
 #define SMB2_SIGNING_MD5_SMB1              0xfffe /* internally for SMB1 */
 #define SMB2_SIGNING_HMAC_SHA256           0x0000 /* default <= 0x210 */
 #define SMB2_SIGNING_AES128_CMAC           0x0001 /* default >= 0x224 */
-#define SMB2_SIGNING_AES128_GMAC           0x0002 /* only in dialect >= 0x311 */
+#define SMB2_SIGNING_AES128_GMAC_BROKEN    0x0002 /* only in dialect >= 0x311, nonce reuse */
 
 /* Values for the SMB2_ENCRYPTION_CAPABILITIES Context (>= 0x311) */
 #define SMB2_ENCRYPTION_INVALID_ALGO       0xffff /* only used internally */
