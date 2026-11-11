@@ -8,12 +8,12 @@ case "$2" in
 	;;
 
 "verbosetimeout")
-	(ctdb-event status random $2) >"$log"
+	(ctdb-event status random "$2") >"$log"
 	;;
 
 "verbosetimeout2")
 	exec >"$log" 2>&1
-	ctdb-event status random $2
+	ctdb-event status random "$2"
 	;;
 
 *) ;;
