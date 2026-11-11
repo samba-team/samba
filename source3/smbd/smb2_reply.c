@@ -1481,7 +1481,25 @@ NTSTATUS rename_internals_fsp(connection_struct *conn,
 			 * Change the case of a file, mark the dst as
 			 * nonexisting.
 			 */
+			char *dst_base_name = NULL;
+
 			SET_STAT_INVALID(smb_fname_dst->st);
+
+			/*
+			 * smb_fname_dst still has the case found on
+			 * disk. Give it the name we rename to, so that
+			 * the open files and notify get the new name.
+			 */
+			dst_base_name = full_path_from_dirfsp_at_basename(
+				smb_fname_dst,
+				dst_dirfsp,
+				smb_fname_dst_rel->base_name);
+			if (dst_base_name == NULL) {
+				status = NT_STATUS_NO_MEMORY;
+				goto out;
+			}
+			TALLOC_FREE(smb_fname_dst->base_name);
+			smb_fname_dst->base_name = dst_base_name;
 		}
 	}
 
