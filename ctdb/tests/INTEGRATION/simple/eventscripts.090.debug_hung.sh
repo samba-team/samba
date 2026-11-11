@@ -46,7 +46,7 @@ echo
 echo "Checking output of hung script debugging..."
 
 # Can we actually read kernel stacks
-if try_command_on_node $test_node "cat /proc/$$/stack >/dev/null 2>&1" ; then
+if try_command_on_node $test_node "cat /proc/$$/stack >/dev/null 2>&1"; then
 	stackpat='
 ---- Stack trace of interesting process [0-9]*\\[sleep\\] ----
 [<[0-9a-f]*>] .*sleep+.*
@@ -55,14 +55,14 @@ else
 	stackpat=''
 fi
 
-while IFS="" read pattern ; do
-    [ -n "$pattern" ] || continue
-    if grep -q -- "^${pattern}\$" "$debug_output" ; then
-	printf 'GOOD: output contains "%s"\n' "$pattern"
-    else
-	printf 'BAD: output does not contain "%s"\n' "$pattern"
-	exit 1
-    fi
+while IFS="" read pattern; do
+	[ -n "$pattern" ] || continue
+	if grep -q -- "^${pattern}\$" "$debug_output"; then
+		printf 'GOOD: output contains "%s"\n' "$pattern"
+	else
+		printf 'BAD: output does not contain "%s"\n' "$pattern"
+		exit 1
+	fi
 done <<EOF
 ===== Start of hung script debug for PID=".*", event="monitor" =====
 ===== End of hung script debug for PID=".*", event="monitor" =====

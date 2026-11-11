@@ -6,7 +6,7 @@ define_test "debug script"
 
 setup_eventd
 
-result_filter ()
+result_filter()
 {
 	_pid="[0-9][0-9]*"
 	sed -e "s| ${_pid}| PID|"

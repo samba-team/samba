@@ -4,19 +4,18 @@ log="${CTDB_BASE}/debug_script.log"
 
 case "$2" in
 "timeout")
-	echo "args: $*" > "$log"
+	echo "args: $*" >"$log"
 	;;
 
 "verbosetimeout")
-	(ctdb-event status random $2) > "$log"
+	(ctdb-event status random $2) >"$log"
 	;;
 
 "verbosetimeout2")
-	exec > "$log" 2>&1
+	exec >"$log" 2>&1
 	ctdb-event status random $2
 	;;
 
-*)
-	;;
+*) ;;
 
 esac
