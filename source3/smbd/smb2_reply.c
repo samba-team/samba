@@ -1367,6 +1367,19 @@ NTSTATUS rename_internals_fsp(connection_struct *conn,
 		goto out;
 	}
 
+	if (_lck != NULL) {
+		lck = talloc_move(talloc_tos(), _lck);
+	} else {
+		lck = get_existing_share_mode_lock(talloc_tos(), fsp->file_id);
+	}
+
+	/*
+	 * We have the file open ourselves, so not being able to get the
+	 * corresponding share mode lock is a fatal error.
+	 */
+
+	SMB_ASSERT(lck != NULL);
+
 	if (fsp_is_alternate_stream(fsp)) {
 		if (newname[0] != ':') {
 			status = NT_STATUS_INVALID_PARAMETER;
@@ -1396,6 +1409,17 @@ NTSTATUS rename_internals_fsp(connection_struct *conn,
 					    newname,
 					    replace_if_exists);
 		goto inform_others;
+	}
+
+	/*
+	 * [MS-FSA] 2.1.5.15.12 rejects a deleted source link with
+	 * ACCESS_DENIED. Check the shared delete-pending state: another
+	 * open may have requested deletion of this link. Keep the lock
+	 * through the rename so this state cannot change underneath us.
+	 */
+	if (is_delete_on_close_set(lck, fsp->name_hash)) {
+		status = NT_STATUS_ACCESS_DENIED;
+		goto out;
 	}
 
 	status = filename_convert_dirfsp_rel(ctx,
@@ -1579,19 +1603,6 @@ NTSTATUS rename_internals_fsp(connection_struct *conn,
 
 inform_others:
 
-	if (_lck != NULL) {
-		lck = talloc_move(talloc_tos(), _lck);
-	} else {
-		lck = get_existing_share_mode_lock(talloc_tos(), fsp->file_id);
-	}
-
-	/*
-	 * We have the file open ourselves, so not being able to get the
-	 * corresponding share mode lock is a fatal error.
-	 */
-
-	SMB_ASSERT(lck != NULL);
-
 	if (ret == 0) {
 		struct smb_filename *old_fname = NULL;
 
@@ -1603,7 +1614,6 @@ inform_others:
 		old_fname = cp_smb_filename(talloc_tos(), fsp->fsp_name);
 		if (old_fname == NULL) {
 			status = NT_STATUS_NO_MEMORY;
-			TALLOC_FREE(lck);
 			goto out;
 		}
 		rename_open_files(conn, lck, fsp->file_id, fsp->name_hash,
@@ -1646,8 +1656,6 @@ inform_others:
 		goto out;
 	}
 
-	TALLOC_FREE(lck);
-
 	if (errno == ENOTDIR || errno == EISDIR) {
 		status = NT_STATUS_OBJECT_NAME_COLLISION;
 	} else {
@@ -1660,6 +1668,7 @@ inform_others:
 		   smb_fname_str_dbg(smb_fname_dst));
 
  out:
+	TALLOC_FREE(lck);
 	TALLOC_FREE(ctx);
 	return status;
 }
