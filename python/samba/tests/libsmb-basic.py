@@ -298,6 +298,59 @@ class LibsmbTestCase(samba.tests.libsmb.LibsmbTests):
         finally:
             c.deltree(basedir)
 
+    def test_rename_delete_pending(self):
+        """A rejected rename must preserve the link's pending deletion."""
+        c = libsmb.Conn(self.server_ip,
+                        self.share_name("tmp"),
+                        self.lp,
+                        self.creds)
+        basedir = "test_rename_delete_pending"
+
+        def delete_pending(fnum):
+            info = c.qfileinfo(fnum, libsmb.FSCC_FILE_STANDARD_INFORMATION)
+            return info["delete_pending"]
+
+        try:
+            c.deltree(basedir)
+        except NTSTATUSError:
+            pass
+        c.mkdir(basedir)
+
+        try:
+            fnum = c.create(basedir + "\\file",
+                            DesiredAccess=security.SEC_STD_DELETE |
+                            security.SEC_FILE_READ_ATTRIBUTE,
+                            ShareAccess=libsmb.FILE_SHARE_READ |
+                            libsmb.FILE_SHARE_WRITE |
+                            libsmb.FILE_SHARE_DELETE,
+                            CreateDisposition=libsmb.FILE_CREATE)
+            try:
+                c.delete_on_close(fnum, 1)
+                self.assertTrue(delete_pending(fnum))
+
+                name = (basedir + "\\renamed").encode("utf-16-le")
+                blob = struct.pack("<B7xQI", 0, 0, len(name)) + name
+                with self.assertRaises(NTSTATUSError) as cm:
+                    c.sfileinfo(fnum,
+                                libsmb.SMB2_0_INFO_FILE,
+                                libsmb.FSCC_FILE_RENAME_INFORMATION,
+                                blob)
+                self.assertEqual(cm.exception.args[0],
+                                 ntstatus.NT_STATUS_ACCESS_DENIED)
+                self.assertTrue(delete_pending(fnum))
+
+                names = [f['name'] for f in c.list(basedir)
+                         if f['name'] not in (".", "..")]
+                self.assertEqual(names, ["file"])
+            finally:
+                c.close(fnum)
+
+            names = [f['name'] for f in c.list(basedir)
+                     if f['name'] not in (".", "..")]
+            self.assertEqual(names, [])
+        finally:
+            c.deltree(basedir)
+
     def test_libsmb_TortureDirCaseSensitive(self):
         c = libsmb.Conn(self.server_ip,
                         self.share_name("lowercase"),
