@@ -182,7 +182,7 @@ static struct tevent_req *ctdb_event_msg_send(
 
 	state->e_request.request = request;
 
-	subreq = sock_client_msg_send(mem_ctx,
+	subreq = sock_client_msg_send(state,
 				      ev,
 				      eclient->sockc,
 				      tevent_timeval_zero(),
