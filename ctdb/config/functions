@@ -253,7 +253,13 @@ ctdb_get_pnn()
 {
 	_pnn_file="${CTDB_SCRIPT_VARDIR}/my-pnn"
 	if [ ! -f "$_pnn_file" ]; then
-		$CTDB pnn >"$_pnn_file"
+		_tmp="${_pnn_file}.$$"
+		if ! {
+			$CTDB pnn >"$_tmp" && mv "$_tmp" "$_pnn_file"
+		}; then
+			rm -f "$_tmp"
+			return 1
+		fi
 	fi
 
 	cat "$_pnn_file"
