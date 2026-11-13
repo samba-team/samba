@@ -32,6 +32,15 @@ service_stop()
 	service "$CTDB_SERVICE_WINBIND" stop
 }
 
+monitor()
+{
+	if ! _out=$(wbinfo --ping 2>&1); then
+		echo "ERROR: wbinfo --ping returned error"
+		echo "$_out"
+		exit 1
+	fi
+}
+
 ###########################
 
 case "$1" in
@@ -44,11 +53,7 @@ shutdown)
 	;;
 
 monitor)
-	if ! out=$(wbinfo -p 2>&1); then
-		echo "ERROR: wbinfo -p returned error"
-		echo "$out"
-		exit 1
-	fi
+	monitor
 	;;
 esac
 
