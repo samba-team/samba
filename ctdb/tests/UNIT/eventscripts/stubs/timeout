@@ -1,5 +1,29 @@
 #!/bin/sh
 
+# Throw away options
+while [ $# -gt 0 ]; do
+	case "$1" in
+	-k | -s)
+		shift 2
+		;;
+	-k* | -s* | --kill-after=* | --signal=* | \
+		-v | --verbose | --foreground | --preserve-status)
+		shift
+		;;
+	--)
+		shift
+		break
+		;;
+	-*)
+		echo "timeout stub: unsupported option $1" >&2
+		exit 125
+		;;
+	*)
+		break
+		;;
+	esac
+done
+
 # Throw away the timeout argument
 shift
 
