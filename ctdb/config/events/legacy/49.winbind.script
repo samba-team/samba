@@ -16,6 +16,9 @@ load_script_options
 
 ctdb_setup_state_dir "service" "$service_name"
 
+# Well within the time allowed for all monitor event scripts
+check_timeout=10
+
 service_start()
 {
 	service "$CTDB_SERVICE_WINBIND" stop >/dev/null 2>&1
@@ -46,9 +49,17 @@ monitor()
 	_thresholds="1:1" # Error on first failure
 
 	_command="wbinfo --${_check}"
-	if _out=$($_command 2>&1); then
+
+	# A hung check would otherwise time out the whole event,
+	# without the failure being counted
+	_out=$(timeout -k 1 "$check_timeout" wbinfo "--${_check}" 2>&1)
+	_status=$?
+	if [ $_status -eq 0 ]; then
 		failcount_reset "$_command"
 		return 0
+	fi
+	if [ $_status -eq 124 ]; then
+		_out="${_command} timed out after ${check_timeout}s"
 	fi
 	failcount_incr "$_command" "$_thresholds" "$_out"
 }
