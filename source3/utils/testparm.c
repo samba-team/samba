@@ -38,6 +38,7 @@
 #include "lib/param/param.h"
 #include "lib/crypto/gnutls_helpers.h"
 #include "cmdline_contexts.h"
+#include "libcli/smb/smb2_negotiate_context.h"
 
 #include <regex.h>
 
@@ -351,6 +352,34 @@ static int pw2kt_check_line(const char *line)
  configuration settings.
 ************************************************/
 
+static void check_smb3_algorithms(const char *param_name,
+				  const char **algos,
+				  bool (*valid_fn)(const char *name))
+{
+	size_t i;
+
+	for (i = 0; algos != NULL && algos[i] != NULL; i++) {
+		if (valid_fn(algos[i])) {
+			continue;
+		}
+
+		if (strequal(algos[i], "AES-128-GMAC")) {
+			fprintf(stderr,
+				"WARNING: The value 'AES-128-GMAC' for "
+				"'%s' is no longer supported, as it reuses "
+				"nonces on session binds, see "
+				"CVE-2026-126983. It will be ignored.\n\n",
+				param_name);
+			continue;
+		}
+
+		fprintf(stderr,
+			"WARNING: The value '%s' for '%s' is unknown. "
+			"It will be ignored.\n\n",
+			algos[i], param_name);
+	}
+}
+
 static int do_global_checks(void)
 {
 	int ret = 0;
@@ -415,6 +444,19 @@ static int do_global_checks(void)
 			lp_client_ipc_signing() == SMB_SIGNING_OFF ?
 			"ensures" : "may mean");
 	}
+
+	check_smb3_algorithms("client smb3 signing algorithms",
+			      lp_client_smb3_signing_algorithms(),
+			      smb3_signing_algorithm_name_valid);
+	check_smb3_algorithms("server smb3 signing algorithms",
+			      lp_server_smb3_signing_algorithms(),
+			      smb3_signing_algorithm_name_valid);
+	check_smb3_algorithms("client smb3 encryption algorithms",
+			      lp_client_smb3_encryption_algorithms(),
+			      smb3_encryption_algorithm_name_valid);
+	check_smb3_algorithms("server smb3 encryption algorithms",
+			      lp_server_smb3_encryption_algorithms(),
+			      smb3_encryption_algorithm_name_valid);
 
 	if (strlen(lp_netbios_name()) > 15) {
 		fprintf(stderr, "WARNING: The 'netbios name' is too long "
