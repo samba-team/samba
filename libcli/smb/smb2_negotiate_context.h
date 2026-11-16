@@ -76,6 +76,8 @@ struct smb311_capabilities {
 
 const char *smb3_signing_algorithm_name(uint16_t algo);
 const char *smb3_encryption_algorithm_name(uint16_t algo);
+bool smb3_signing_algorithm_name_valid(const char *name);
+bool smb3_encryption_algorithm_name_valid(const char *name);
 
 struct smb311_capabilities smb311_capabilities_parse(
 	const char *role,
