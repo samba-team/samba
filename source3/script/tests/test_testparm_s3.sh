@@ -17,6 +17,11 @@ LOCAL_PATH="$1"
 TEMP_CONFFILE=${LOCAL_PATH}/smb.conf.tmp
 TESTPARM="$VALGRIND ${TESTPARM:-$BINDIR/testparm} --suppress-prompt --skip-logic-checks"
 TESTPARM_LOGIC="${BINDIR}/testparm --suppress-prompt"
+# samba-tool is not available in all build configurations
+SAMBA_TOOL_TESTPARM=""
+if [ -x "${BINDIR}/samba-tool" ]; then
+	SAMBA_TOOL_TESTPARM="${BINDIR}/samba-tool testparm --suppress-prompt"
+fi
 
 incdir=$(dirname $0)/../../../testprogs/blackbox
 . $incdir/subunit.sh
@@ -76,7 +81,22 @@ test_smb3_algorithms_warning()
 	cache directory = /tmp
 	${OPTION}
 EOF
-	${TESTPARM_LOGIC} ${TEMP_CONFFILE} 2>&1 | grep -F "${EXPECTED}"
+	out=$(${TESTPARM_LOGIC} ${TEMP_CONFFILE} 2>&1)
+	if ! echo "${out}" | grep -F "${EXPECTED}"; then
+		echo "testparm output:"
+		echo "${out}"
+		return 1
+	fi
+	if [ -z "${SAMBA_TOOL_TESTPARM}" ]; then
+		return 0
+	fi
+	out=$(${SAMBA_TOOL_TESTPARM} -s ${TEMP_CONFFILE} 2>&1)
+	if ! echo "${out}" | grep -F "${EXPECTED}"; then
+		echo "samba-tool testparm output:"
+		echo "${out}"
+		return 1
+	fi
+	return 0
 }
 
 test_copy()
