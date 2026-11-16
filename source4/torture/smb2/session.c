@@ -4092,6 +4092,75 @@ static bool test_session_signing_hmac_sha_256(struct torture_context *tctx, stru
 	return ret;
 }
 
+/*
+ * AES-128-GMAC (0x0002) reuses nonces on session binds,
+ * see CVE-2026-126983, so the server must not select it
+ * anymore, even if the client offers it first.
+ */
+static bool test_session_signing_aes_128_gmac_broken(struct torture_context *tctx,
+						     struct smb2_tree *tree0)
+{
+	const char *host = torture_setting_string(tctx, "host", NULL);
+	const char *share = torture_setting_string(tctx, "share", NULL);
+	struct cli_credentials *credentials = samba_cmdline_get_creds();
+	struct smb2_transport *transport0 = tree0->session->transport;
+	struct smbcli_options options1;
+	struct smb2_tree *tree1 = NULL;
+	uint16_t algo;
+	NTSTATUS status;
+	bool ret = false;
+
+	if (smbXcli_conn_protocol(transport0->conn) < PROTOCOL_SMB3_11) {
+		torture_skip(tctx,
+			     "Can't test without SMB 3.1.1 support");
+	}
+
+	if (!test_session_signing_negotiation_supported(tctx, transport0)) {
+		torture_skip(tctx,
+			     "Can't test without SMB 3.1.1 signing negotiation support");
+	}
+
+	options1 = transport0->options;
+	options1.client_guid = GUID_random();
+	options1.min_protocol = PROTOCOL_SMB3_11;
+	options1.max_protocol = PROTOCOL_SMB3_11;
+	options1.only_negprot = true;
+	options1.smb3_capabilities.signing = (struct smb3_signing_capabilities) {
+		.num_algos = 2,
+		.algos = {
+			SMB2_SIGNING_AES128_GMAC_BROKEN,
+			SMB2_SIGNING_AES128_CMAC,
+		},
+	};
+
+	status = smb2_connect(tctx,
+			      host,
+			      share,
+			      tctx->lp_ctx,
+			      lpcfg_resolve_context(tctx->lp_ctx, tctx),
+			      credentials,
+			      &tree1,
+			      tctx->ev,
+			      &options1,
+			      lpcfg_socket_options(tctx->lp_ctx),
+			      lpcfg_gensec_settings(tctx, tctx->lp_ctx)
+			      );
+	torture_assert_ntstatus_ok_goto(tctx, status, ret, done,
+					"smb2_connect options1 failed");
+
+	algo = smb2cli_conn_server_signing_algo(tree1->session->transport->conn);
+	torture_assert_int_equal_goto(tctx, algo,
+				      SMB2_SIGNING_AES128_CMAC,
+				      ret, done,
+				      "AES-128-GMAC must not be selected");
+
+	ret = true;
+done:
+	TALLOC_FREE(tree1);
+	TALLOC_FREE(tree0);
+	return ret;
+}
+
 static bool test_session_signing_aes_128_cmac(struct torture_context *tctx, struct smb2_tree *tree0)
 {
 	struct cli_credentials *credentials = samba_cmdline_get_creds();
@@ -5041,6 +5110,8 @@ struct torture_suite *torture_smb2_session_init(TALLOC_CTX *ctx)
 	torture_suite_add_1smb2_test(suite, "two_logoff", test_session_two_logoff);
 	torture_suite_add_1smb2_test(suite, "signing-hmac-sha-256", test_session_signing_hmac_sha_256);
 	torture_suite_add_1smb2_test(suite, "signing-aes-128-cmac", test_session_signing_aes_128_cmac);
+	torture_suite_add_1smb2_test(suite, "signing-aes-128-gmac-broken",
+				     test_session_signing_aes_128_gmac_broken);
 	torture_suite_add_1smb2_test(suite, "encryption-aes-128-ccm", test_session_encryption_aes_128_ccm);
 	torture_suite_add_1smb2_test(suite, "encryption-aes-128-gcm", test_session_encryption_aes_128_gcm);
 	torture_suite_add_1smb2_test(suite, "encryption-aes-256-ccm", test_session_encryption_aes_256_ccm);
