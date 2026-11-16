@@ -182,6 +182,8 @@ class cmd_testparm(Command):
                 "'allow_sasl_without_tls_channel_bindings' "
                 "(if really needed).")
 
+        self.do_smb3_algorithms_checks(lp, logger)
+
         cli_krb5_netlogon = lp.get("client use krb5 netlogon")
         if cli_krb5_netlogon not in ["no", "default"]:
             logger.error(
@@ -193,6 +195,45 @@ class cmd_testparm(Command):
             valid = False
 
         return valid
+
+    def do_smb3_algorithms_checks(self, lp, logger):
+        # This needs to be kept in sync with
+        # enum_smb3_signing_algorithms and
+        # enum_smb3_encryption_algorithms in
+        # libcli/smb/util.c
+        signing_algorithms = [
+            "AES-128-CMAC",
+            "HMAC-SHA256",
+        ]
+        encryption_algorithms = [
+            "AES-128-GCM",
+            "AES-128-CCM",
+            "AES-256-GCM",
+            "AES-256-CCM",
+        ]
+        checks = [
+            ("client smb3 signing algorithms", signing_algorithms),
+            ("server smb3 signing algorithms", signing_algorithms),
+            ("client smb3 encryption algorithms", encryption_algorithms),
+            ("server smb3 encryption algorithms", encryption_algorithms),
+        ]
+
+        for (param_name, known) in checks:
+            for value in lp.get(param_name) or []:
+                if value.upper() in known:
+                    continue
+
+                if value.upper() == "AES-128-GMAC":
+                    logger.warning(
+                        "The value 'AES-128-GMAC' for '%s' is no "
+                        "longer supported, as it reuses nonces on "
+                        "session binds, see CVE-2026-126983. "
+                        "It will be ignored.", param_name)
+                    continue
+
+                logger.warning(
+                    "The value '%s' for '%s' is unknown. "
+                    "It will be ignored.", value, param_name)
 
     def allow_access(self, deny_list, allow_list, cname, caddr):
         raise NotImplementedError(self.allow_access)
