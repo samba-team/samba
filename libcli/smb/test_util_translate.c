@@ -64,12 +64,50 @@ static void test_smb_encryption_setting_translate(void **state)
 
 }
 
+static void test_smb311_capabilities_parse(void **state)
+{
+	const char *signing_algos[] = {
+		"AES-128-GMAC",
+		"wurst",
+		"aes-128-cmac",
+		"HMAC-SHA256",
+		"AES-128-CMAC",
+		NULL
+	};
+	const char *encryption_algos[] = {
+		"AES-128-GCM",
+		"wurst",
+		"aes-256-gcm",
+		NULL
+	};
+	struct smb311_capabilities c;
+
+	c = smb311_capabilities_parse("server",
+				      signing_algos,
+				      encryption_algos,
+				      false);
+
+	/*
+	 * AES-128-GMAC is no longer supported,
+	 * see CVE-2026-126983, and unknown
+	 * and duplicate values are ignored.
+	 */
+	assert_int_equal(c.signing.num_algos, 2);
+	assert_int_equal(c.signing.algos[0], SMB2_SIGNING_AES128_CMAC);
+	assert_int_equal(c.signing.algos[1], SMB2_SIGNING_HMAC_SHA256);
+
+	assert_int_equal(c.encryption.num_algos, 2);
+	assert_int_equal(c.encryption.algos[0], SMB2_ENCRYPTION_AES128_GCM);
+	assert_int_equal(c.encryption.algos[1], SMB2_ENCRYPTION_AES256_GCM);
+}
+
 int main(int argc, char *argv[])
 {
 	int rc;
 	const struct CMUnitTest tests[] = {
 		cmocka_unit_test(test_smb_signing_setting_translate),
 		cmocka_unit_test(test_smb_encryption_setting_translate),
+		cmocka_unit_test(test_smb311_capabilities_parse),
 	};
 
 	if (argc == 2) {
