@@ -98,6 +98,22 @@ account, including the trailing '$' sign.
 REMOVED FEATURES
 ================
 
+AES-128-GMAC signing removed
+----------------------------
+
+The SMB 3.1.1 signing algorithm AES-128-GMAC, which was
+preferred by default since Samba 4.15, reuses nonces when
+a session is bound to an additional connection
+(multichannel), see CVE-2026-126983. As this can't be
+fixed without a protocol change, it was removed from the
+Samba client and server.
+
+The default of "client smb3 signing algorithms" and
+"server smb3 signing algorithms" is now
+"AES-128-CMAC, HMAC-SHA256". If AES-128-GMAC is still listed
+in an existing configuration, it is ignored with a warning,
+testparm and samba-tool testparm also warn about it.
+
 
 smb.conf changes
 ================
@@ -107,6 +123,8 @@ smb.conf changes
   max log size                            Unit suffixes mean bytes
   winbind ad site                         New             ""
   allow ntlm logon                        New             yes
+  client smb3 signing algorithms          Changed default AES-128-CMAC, HMAC-SHA256
+  server smb3 signing algorithms          Changed default AES-128-CMAC, HMAC-SHA256
 
 
 KNOWN ISSUES
