@@ -58,6 +58,40 @@ EOF
 	${TESTPARM_LOGIC} ${TEMP_CONFFILE}
 }
 
+test_smb3_algorithms_warning()
+{
+	case "$1" in
+	server_signing_gmac)
+		OPTION="server smb3 signing algorithms = AES-128-GMAC AES-128-CMAC"
+		EXPECTED="see CVE-2026-126983"
+		;;
+	client_signing_gmac)
+		OPTION="client smb3 signing algorithms = aes-128-gmac"
+		EXPECTED="see CVE-2026-126983"
+		;;
+	server_encryption_unknown)
+		OPTION="server smb3 encryption algorithms = AES-128-GCM wurst"
+		EXPECTED="The value 'wurst' for 'server smb3 encryption algorithms' is unknown"
+		;;
+	server_signing_valid)
+		OPTION="server smb3 signing algorithms = AES-128-CMAC HMAC-SHA256"
+		EXPECTED="WARNING: The value"
+		;;
+	*)
+		return 1
+		;;
+	esac
+
+	rm -f ${TEMP_CONFFILE}
+	cat >${TEMP_CONFFILE} <<EOF
+[global]
+	state directory = /tmp
+	cache directory = /tmp
+	${OPTION}
+EOF
+	${TESTPARM_LOGIC} ${TEMP_CONFFILE} 2>&1 | grep -F "${EXPECTED}"
+}
+
 test_copy()
 {
 	rm -f ${TEMP_CONFFILE}
@@ -206,6 +240,19 @@ testit_expect_failure "sync machine password to keytab 14" \
 	failed=$(expr ${failed} + 1)
 testit_expect_failure "sync machine password to keytab 15" \
 	test_one_global_option_logic "sync machine password to keytab = \"/path/to/keytab15:machine_password=\"" ||
+	failed=$(expr ${failed} + 1)
+
+testit "server smb3 signing algorithms with AES-128-GMAC" \
+	test_smb3_algorithms_warning server_signing_gmac ||
+	failed=$(expr ${failed} + 1)
+testit "client smb3 signing algorithms with AES-128-GMAC" \
+	test_smb3_algorithms_warning client_signing_gmac ||
+	failed=$(expr ${failed} + 1)
+testit "server smb3 encryption algorithms with an unknown value" \
+	test_smb3_algorithms_warning server_encryption_unknown ||
+	failed=$(expr ${failed} + 1)
+testit_expect_failure "server smb3 signing algorithms without warning" \
+	test_smb3_algorithms_warning server_signing_valid ||
 	failed=$(expr ${failed} + 1)
 
 rm -f ${TEMP_CONFFILE}

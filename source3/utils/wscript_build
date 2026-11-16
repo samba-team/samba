@@ -179,6 +179,7 @@ bld.SAMBA3_BINARY('testparm',
                  CMDLINE_S3
                  cmdline_contexts
                  GNUTLS_HELPERS
+                 cli_smb_common
                  ''')
 
 bld.SAMBA3_BINARY('net',
