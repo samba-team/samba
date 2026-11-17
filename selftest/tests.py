@@ -562,6 +562,8 @@ plantestsuite("samba.unittests.memcache", "none",
               [os.path.join(bindir(), "default/lib/util/test_memcache")])
 plantestsuite("samba.unittests.sys_rw", "none",
               [os.path.join(bindir(), "default/lib/util/test_sys_rw")])
+plantestsuite("samba.unittests.become_daemon", "none",
+              [os.path.join(bindir(), "default/lib/util/test_become_daemon")])
 plantestsuite("samba.unittests.json_logging", "none",
               [os.path.join(bindir(), "default/lib/util/test_json_logging")])
 plantestsuite("samba.unittests.stable_sort", "none",

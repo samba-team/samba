@@ -24,9 +24,7 @@
 #include "replace.h"
 #include "system/filesys.h"
 #include "system/locale.h"
-#if defined(HAVE_LIBSYSTEMD_DAEMON) || defined(HAVE_LIBSYSTEMD)
-#include <systemd/sd-daemon.h>
-#endif
+#include "system/network.h"
 
 #include "close_low_fd.h"
 #include "debug.h"
@@ -34,6 +32,79 @@
 #include "become_daemon.h"
 
 static bool sd_notifications = true;
+
+/**
+ * @brief Send a state string to the service manager via $NOTIFY_SOCKET
+ *
+ * This implements the sd_notify protocol: a single datagram to the
+ * AF_UNIX socket named in $NOTIFY_SOCKET, either a path or, on Linux,
+ * an abstract socket name starting with '@'. It doesn't need libsystemd,
+ * so supervisors like test rigs get readiness notification on every
+ * platform. Notification is best effort, errors are ignored.
+ *
+ * @param[in] fmt printf-style format of the newline-separated
+ *                assignments, e.g. "READY=1\nSTATUS=..."
+ */
+static void daemon_sd_notifyf(const char *fmt, ...) PRINTF_ATTRIBUTE(1, 2);
+static void daemon_sd_notifyf(const char *fmt, ...)
+{
+	struct sockaddr_un addr = {
+		.sun_family = AF_UNIX,
+	};
+	const char *path = NULL;
+	char *state = NULL;
+	socklen_t addrlen;
+	size_t len;
+	va_list ap;
+	int type = SOCK_DGRAM;
+	int fd;
+	int ret;
+
+	path = getenv("NOTIFY_SOCKET");
+	if (path == NULL) {
+		return;
+	}
+	len = strlen(path);
+	if (len < 2 || len >= sizeof(addr.sun_path)) {
+		return;
+	}
+
+	memcpy(addr.sun_path, path, len);
+	addrlen = offsetof(struct sockaddr_un, sun_path) + len + 1;
+	if (path[0] == '@') {
+#ifdef __linux__
+		/* Abstract names start with NUL and aren't NUL terminated */
+		addr.sun_path[0] = '\0';
+		addrlen -= 1;
+#else
+		return;
+#endif
+	} else if (path[0] != '/') {
+		return;
+	}
+
+	va_start(ap, fmt);
+	ret = vasprintf(&state, fmt, ap);
+	va_end(ap);
+	if (ret == -1) {
+		return;
+	}
+
+#ifdef SOCK_CLOEXEC
+	type |= SOCK_CLOEXEC;
+#endif
+	fd = socket(AF_UNIX, type, 0);
+	if (fd != -1) {
+		(void)sendto(fd,
+			     state,
+			     strlen(state),
+			     0,
+			     (struct sockaddr *)&addr,
+			     addrlen);
+		close(fd);
+	}
+	free(state);
+}
 
 /*******************************************************************
  Enable or disable daemon status systemd notifications
@@ -60,10 +131,8 @@ void become_daemon(bool do_fork, bool no_session, bool log_stdout)
 		if (newpid) {
 			_exit(0);
 		}
-#if defined(HAVE_LIBSYSTEMD_DAEMON) || defined(HAVE_LIBSYSTEMD)
 	} else if (sd_notifications) {
-		sd_notify(0, "STATUS=Starting process...");
-#endif
+		daemon_sd_notifyf("STATUS=Starting process...");
 	}
 
 	/* detach from the terminal */
@@ -108,14 +177,12 @@ void exit_daemon(const char *msg, int error)
 		msg = strerror(error);
 	}
 
-#if defined(HAVE_LIBSYSTEMD_DAEMON) || defined(HAVE_LIBSYSTEMD)
 	if (sd_notifications) {
-		sd_notifyf(0, "STATUS=daemon failed to start: %s\n"
+		daemon_sd_notifyf("STATUS=daemon failed to start: %s\n"
 				  "ERRNO=%i",
 				  msg,
 				  error);
 	}
-#endif
 	DBG_ERR("daemon failed to start: %s, error code %d\n",
 		msg, error);
 	exit(1);
@@ -126,13 +193,11 @@ void daemon_ready(const char *daemon)
 	if (daemon == NULL) {
 		daemon = "Samba";
 	}
-#if defined(HAVE_LIBSYSTEMD_DAEMON) || defined(HAVE_LIBSYSTEMD)
 	if (sd_notifications) {
-		sd_notifyf(0,
-			   "READY=1\nSTATUS=%s: ready to serve connections...",
-			   daemon);
+		daemon_sd_notifyf(
+			"READY=1\nSTATUS=%s: ready to serve connections...",
+			daemon);
 	}
-#endif
 	DBG_INFO("daemon '%s' finished starting up and ready to serve "
 		"connections\n", daemon);
 }
@@ -142,10 +207,8 @@ void daemon_status(const char *daemon, const char *msg)
 	if (daemon == NULL) {
 		daemon = "Samba";
 	}
-#if defined(HAVE_LIBSYSTEMD_DAEMON) || defined(HAVE_LIBSYSTEMD)
 	if (sd_notifications) {
-		sd_notifyf(0, "STATUS=%s: %s", daemon, msg);
+		daemon_sd_notifyf("STATUS=%s: %s", daemon, msg);
 	}
-#endif
 	DBG_STARTUP_NOTICE("daemon '%s' : %s\n", daemon, msg);
 }

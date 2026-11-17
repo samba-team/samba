@@ -123,7 +123,7 @@ bld.SAMBA_SUBSYSTEM('samba-util-core',
                     smb-panic
                     gnutls
                     ''',
-                    public_deps='systemd systemd-daemon sys_rw',
+                    public_deps='sys_rw',
                     local_include=False)
 
 bld.SAMBA_SUBSYSTEM('smb_strtox',
@@ -402,6 +402,12 @@ else:
 
     bld.SAMBA_BINARY('test_sys_rw',
                      source='tests/test_sys_rw.c',
+                     deps='cmocka replace samba-util',
+                     local_include=False,
+                     for_selftest=True)
+
+    bld.SAMBA_BINARY('test_become_daemon',
+                     source='tests/test_become_daemon.c',
                      deps='cmocka replace samba-util',
                      local_include=False,
                      for_selftest=True)
