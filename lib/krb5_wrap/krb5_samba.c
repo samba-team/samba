@@ -4258,6 +4258,23 @@ int krb5_enctype_strength_cmp(const krb5_enctype e1, const krb5_enctype e2)
 	}
 }
 
+krb5_enctype krb5_strongest_enctype(const krb5_enctype *enctypes)
+{
+	const krb5_enctype *enctype = NULL;
+	krb5_enctype strongest_enctype = ENCTYPE_NULL;
+
+	for (enctype = enctypes; *enctype != 0; ++enctype) {
+		int cmp;
+
+		cmp = krb5_enctype_strength_cmp(*enctype, strongest_enctype);
+		if (cmp < 0) {
+			strongest_enctype = *enctype;
+		}
+	}
+
+	return strongest_enctype;
+}
+
 #else /* HAVE_KRB5 */
 /* This saves a few linking headaches */
 int ads_krb5_cli_get_ticket(TALLOC_CTX *mem_ctx,
