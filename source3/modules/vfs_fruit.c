@@ -4760,7 +4760,11 @@ static NTSTATUS fruit_fset_nt_acl(vfs_handle_struct *handle,
 		/*
 		 * Just ignore Set-ACL requests with zero ACEs.
 		 */
-		return NT_STATUS_OK;
+		security_info_sent &= ~SECINFO_DACL;
+		if (security_info_sent == 0) {
+			TALLOC_FREE(psd);
+			return NT_STATUS_OK;
+		}
 	}
 
 	status = check_ms_nfs(handle, fsp, psd, &ms_nfs_mode, &do_chmod);
