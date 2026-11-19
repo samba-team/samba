@@ -408,19 +408,42 @@ static int debug_args(TALLOC_CTX *mem_ctx, const char *path,
 	return 0;
 }
 
-static void debug_log(int loglevel, const char *output, const char *log_prefix)
+/*
+ * Output is logged with <component>/<name>, except for the legacy
+ * component (backward compatibility)
+ */
+static const char *run_event_log_prefix(struct run_event_context *run_ctx)
 {
+	if (run_ctx->component == NULL ||
+	    strcmp(run_ctx->component, "legacy") == 0)
+	{
+		return NULL;
+	}
+
+	return run_ctx->component;
+}
+
+static void debug_log(int loglevel,
+		      const char *output,
+		      const char *log_prefix,
+		      const char *name)
+{
+	const char *sep = (log_prefix != NULL) ? "/" : "";
 	char *line, *s;
+
+	if (log_prefix == NULL) {
+		log_prefix = "";
+	}
 
 	s = strdup(output);
 	if (s == NULL) {
-		DEBUG(loglevel, ("%s: %s\n", log_prefix, output));
+		DEBUG(loglevel, ("%s%s%s: %s\n", log_prefix, sep, name, output));
 		return;
 	}
 
 	line = strtok(s, "\n");
 	while (line != NULL) {
-		DEBUG(loglevel, ("%s: %s\n", log_prefix, line));
+		DEBUG(loglevel, ("%s%s%s: %s\n", log_prefix, sep, name, line));
 		line = strtok(NULL, "\n");
 	}
 	free(s);
@@ -514,7 +537,7 @@ static void run_debug_done(struct tevent_req *subreq)
 
 	/* Log output */
 	if (output != NULL) {
-		debug_log(DEBUG_ERR, output, "event_debug");
+		debug_log(DEBUG_ERR, output, NULL, "event_debug");
 		talloc_free(output);
 	}
 
@@ -765,7 +788,10 @@ static void run_event_next_script(struct tevent_req *subreq)
 
 	/* Log output */
 	if (script->output != NULL) {
-		debug_log(DEBUG_ERR, script->output, script->name);
+		debug_log(DEBUG_ERR,
+			  script->output,
+			  run_event_log_prefix(state->run_ctx),
+			  script->name);
 	}
 
 	D_DEBUG("Script %s finished sig=%d, err=%d, status=%d\n",
