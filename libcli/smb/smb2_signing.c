@@ -359,7 +359,7 @@ static NTSTATUS smb2_signing_calc_signature(struct smb2_signing_key *signing_key
 	msg_id = BVAL(hdr, SMB2_HDR_MESSAGE_ID);
 	if (msg_id == 0) {
 		if (opcode != SMB2_OP_CANCEL ||
-		    sign_algo_id >= SMB2_SIGNING_AES128_GMAC)
+		    sign_algo_id > SMB2_SIGNING_AES128_CMAC)
 		{
 			DBG_ERR("opcode[%u] msg_id == 0\n", opcode);
 			return NT_STATUS_INTERNAL_ERROR;

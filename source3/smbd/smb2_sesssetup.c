@@ -736,13 +736,13 @@ static struct tevent_req *smbd_smb2_session_setup_send(TALLOC_CTX *mem_ctx,
 			return tevent_req_post(req, ev);
 		}
 
-		if ((smb2req->session->global->signing_algo >= SMB2_SIGNING_AES128_GMAC) &&
+		if ((smb2req->session->global->signing_algo > SMB2_SIGNING_AES128_CMAC) &&
 		    (smb2req->xconn->smb2.server.sign_algo != smb2req->session->global->signing_algo))
 		{
 			tevent_req_nterror(req, NT_STATUS_REQUEST_OUT_OF_SEQUENCE);
 			return tevent_req_post(req, ev);
 		}
-		if ((smb2req->xconn->smb2.server.sign_algo >= SMB2_SIGNING_AES128_GMAC) &&
+		if ((smb2req->xconn->smb2.server.sign_algo > SMB2_SIGNING_AES128_CMAC) &&
 		    (smb2req->session->global->signing_algo != smb2req->xconn->smb2.server.sign_algo))
 		{
 			tevent_req_nterror(req, NT_STATUS_NOT_SUPPORTED);
