@@ -7026,3 +7026,30 @@ bool dsdb_account_is_trust(const struct ldb_message *msg)
 						       0);
 	return userAccountControl & UF_TRUST_ACCOUNT_MASK;
 }
+
+uint32_t dsdb_supported_enctypes(struct ldb_context *samdb,
+				 struct loadparm_context *lp_ctx,
+				 const struct ldb_message *msg)
+{
+	int domain_functional_level = dsdb_functional_level(samdb);
+	uint32_t config_default_supported_enctypes =
+		lpcfg_kdc_default_domain_supported_enctypes(lp_ctx);
+	uint32_t domain_default_supported_enctypes =
+		domain_functional_level >= DS_DOMAIN_FUNCTION_2008
+			? ENC_HMAC_SHA1_96_AES128 | ENC_HMAC_SHA1_96_AES256
+			: ENC_RC4_HMAC_MD5;
+	uint32_t default_supported_enctypes =
+		config_default_supported_enctypes != 0
+			? config_default_supported_enctypes
+			: domain_default_supported_enctypes;
+	uint32_t supported_enctypes = ldb_msg_find_attr_as_uint(
+		msg,
+		"msDS-SupportedEncryptionTypes",
+		default_supported_enctypes);
+
+	if (supported_enctypes == 0) {
+		supported_enctypes = default_supported_enctypes;
+	}
+
+	return supported_enctypes;
+}
