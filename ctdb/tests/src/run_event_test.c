@@ -226,7 +226,8 @@ int main(int argc, const char **argv)
 		exit(1);
 	}
 
-	ret = run_event_init(mem_ctx, run_proc_ctx, argv[1], NULL, &run_ctx);
+	ret = run_event_init(
+		mem_ctx, run_proc_ctx, argv[1], NULL, NULL, &run_ctx);
 	if (ret != 0) {
 		fprintf(stderr, "run_event_init() failed, ret=%d\n", ret);
 		exit(1);

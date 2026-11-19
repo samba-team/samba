@@ -156,6 +156,7 @@ struct run_event_context {
 	struct run_proc_context *run_proc_ctx;
 	const char *script_dir;
 	const char *debug_prog;
+	const char *component;
 	bool debug_running;
 
 	struct tevent_queue *queue;
@@ -163,9 +164,11 @@ struct run_event_context {
 	bool monitor_running;
 };
 
-
-int run_event_init(TALLOC_CTX *mem_ctx, struct run_proc_context *run_proc_ctx,
-		   const char *script_dir, const char *debug_prog,
+int run_event_init(TALLOC_CTX *mem_ctx,
+		   struct run_proc_context *run_proc_ctx,
+		   const char *script_dir,
+		   const char *debug_prog,
+		   const char *component,
 		   struct run_event_context **out)
 {
 	struct run_event_context *run_ctx;
@@ -200,6 +203,14 @@ int run_event_init(TALLOC_CTX *mem_ctx, struct run_proc_context *run_proc_ctx,
 	if (debug_prog != NULL) {
 		run_ctx->debug_prog = talloc_strdup(run_ctx, debug_prog);
 		if (run_ctx->debug_prog == NULL) {
+			talloc_free(run_ctx);
+			return ENOMEM;
+		}
+	}
+
+	if (component != NULL) {
+		run_ctx->component = talloc_strdup(run_ctx, component);
+		if (run_ctx->component == NULL) {
 			talloc_free(run_ctx);
 			return ENOMEM;
 		}

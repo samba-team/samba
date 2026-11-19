@@ -64,7 +64,6 @@ struct run_event_script_list {
 	int summary;
 };
 
-
 /**
  * @brief Initialize the context for running events
  *
@@ -72,6 +71,7 @@ struct run_event_script_list {
  * @param[in] run_proc_ctx Run proc context
  * @param[in] script_dir Directory containing script to run
  * @param[in] debug_prog Path of a program to run if a script hangs
+ * @param[in] component Name of the component the scripts belong to, or NULL
  * @param[out] result New run_event context
  * @return 0 on success, errno on error
  */
@@ -79,6 +79,7 @@ int run_event_init(TALLOC_CTX *mem_ctx,
 		   struct run_proc_context *run_proc_ctx,
 		   const char *script_dir,
 		   const char *debug_prog,
+		   const char *component,
 		   struct run_event_context **result);
 
 /**
