@@ -73,6 +73,10 @@ parser.add_option("--tail", help="show output while running", default=False, act
 parser.add_option("--keeplogs", help="keep logs", default=False, action="store_true")
 parser.add_option("--nocleanup", help="don't remove test tree", default=False, action="store_true")
 parser.add_option("--skip-dependencies", help="skip to run task dependency tasks", default=False, action="store_true")
+parser.add_option("--keep-going", help="don't stop the other tasks if a task fails",
+                  default=False, action="store_true")
+parser.add_option("--retry-failed", help="restart a failed task up to N times (default 0)",
+                  type='int', default=0)
 parser.add_option("--testbase", help="base directory to run tests in (default %s)" % def_testbase,
                   default=def_testbase)
 parser.add_option("--full-testbase", help="full base directory to run tests in (default %s/b$PID)" % def_testbase,
@@ -1353,6 +1357,8 @@ class builder(object):
             self.git_clone_required = bool(definition["git-clone-required"])
         self.proc = None
         self.done = False
+        self.failed = False
+        self.attempt = 1
         self.next = 0
         self.stdout_path = "%s/%s.stdout" % (gitroot, self.tag)
         self.stderr_path = "%s/%s.stderr" % (gitroot, self.tag)
@@ -1377,6 +1383,33 @@ class builder(object):
         do_debug('%s: Mark as existing dependency' % self.name)
         self.next = len(self.sequence)
         self.done = True
+
+    def restart(self):
+        self.attempt += 1
+        do_print('%s: Restarting (attempt %u of %u)' % (
+                 self.name, self.attempt, options.retry_failed + 1))
+        run_cmd("killbysubdir %s > /dev/null 2>&1" % self.builder_dir, checkfail=False)
+        for f in [self.stdout, self.stderr]:
+            f.write("\n###### autobuild: attempt %u ######\n\n" % self.attempt)
+            f.flush()
+        self.next = 0
+        self.start_next()
+
+    def mark_failed(self):
+        do_print('%s: Failed' % self.name)
+        self.failed = True
+        consumers = self.consumers
+        self.consumers = []
+        for consumer in consumers:
+            do_print('%s: Skipping consumer %s' % (self.name, consumer.name))
+            consumer.producer = None
+            consumer.mark_failed()
+        if not options.nocleanup:
+            rmdir_force(self.builder_dir, re_raise=False)
+            rmdir_force(self.prefix, re_raise=False)
+        if self.producer is not None:
+            self.producer.consumers.remove(self)
+            self.producer.start_next()
 
     def add_consumer(self, consumer):
         do_debug("%s: add consumer: %s" % (self.name, consumer.name))
@@ -1563,6 +1596,7 @@ class buildlist(object):
             time.sleep(0.1)
 
     def run(self):
+        failures = []
         for b in self.tlist:
             b.start_next()
         if options.retry:
@@ -1576,11 +1610,35 @@ class buildlist(object):
             if b is None:
                 break
             if os.WIFSIGNALED(b.status) or os.WEXITSTATUS(b.status) != 0:
-                self.kill_kids()
-                return (b.status, b.name, b.stage, b.tag, "%s: [%s] failed '%s' with status %d" % (b.name, b.stage, b.cmd, b.status))
+                errstr = "%s: [%s] failed '%s' with status %d" % (b.name, b.stage, b.cmd, b.status)
+                do_print(errstr)
+                if b.attempt <= options.retry_failed:
+                    b.restart()
+                    continue
+                if not options.keep_going:
+                    self.kill_kids()
+                    return (b.status, b.name, b.stage, b.tag, errstr)
+                failures.append((b.status, b.name, b.stage, b.tag, errstr))
+                b.mark_failed()
+                continue
             b.start_next()
         self.kill_kids()
-        return (0, None, None, None, "All OK")
+        retried = ["%s (%u attempts)" % (b.name, b.attempt)
+                   for b in self.tlist if b.attempt > 1 and not b.failed]
+        ok = "All OK"
+        if len(retried) > 0:
+            ok += ", passed after a retry: %s" % ", ".join(retried)
+        if len(failures) > 0:
+            skipped = [b.name for b in self.tlist
+                       if b.failed and b.name not in [f[1] for f in failures]]
+            (status, name, stage, tag, errstr) = failures[0]
+            errstr = "\n   ".join([f[4] for f in failures])
+            if len(skipped) > 0:
+                errstr += "\n   skipped: %s" % ", ".join(skipped)
+            if len(retried) > 0:
+                errstr += "\n   passed after a retry: %s" % ", ".join(retried)
+            return (status, name, stage, tag, errstr)
+        return (0, None, None, None, ok)
 
     def write_system_info(self, filename):
         with open(filename, 'w') as f:
