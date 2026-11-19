@@ -4336,7 +4336,7 @@ static NTSTATUS smb2cli_conn_dispatch_incoming(struct smbXcli_conn *conn,
 			state->smb2.cancel_flags |= SMB2_HDR_FLAG_ASYNC;
 			state->smb2.cancel_aid = async_id;
 			if (state->smb2.cancel_mid != UINT64_MAX &&
-			    conn->smb2.server.sign_algo < SMB2_SIGNING_AES128_GMAC)
+			    conn->smb2.server.sign_algo <= SMB2_SIGNING_AES128_CMAC)
 			{
 				/*
 				 * With the legacy signing algorithms
