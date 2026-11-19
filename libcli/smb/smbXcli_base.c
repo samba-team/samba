@@ -3840,11 +3840,13 @@ NTSTATUS smb2cli_req_compound_submit(struct tevent_req **reqs,
 
 		state->smb2.cancel_flags = SVAL(state->smb2.hdr, SMB2_HDR_FLAGS);
 		state->smb2.cancel_flags &= ~SMB2_HDR_FLAG_CHAINED;
-		if (state->conn->smb2.server.sign_algo >= SMB2_SIGNING_AES128_GMAC) {
-			state->smb2.cancel_mid = mid;
-		} else {
-			state->smb2.cancel_mid = 0;
-		}
+		/*
+		 * Without an ASYNC_ID the server can only find
+		 * the request to cancel by its MID, see
+		 * smb2cli_conn_dispatch_incoming() for the
+		 * cancel with ASYNC_ID.
+		 */
+		state->smb2.cancel_mid = mid;
 		state->smb2.cancel_aid = 0;
 
 skip_credits:
@@ -4333,6 +4335,21 @@ static NTSTATUS smb2cli_conn_dispatch_incoming(struct smbXcli_conn *conn,
 			 */
 			state->smb2.cancel_flags |= SMB2_HDR_FLAG_ASYNC;
 			state->smb2.cancel_aid = async_id;
+			if (state->smb2.cancel_mid != UINT64_MAX &&
+			    conn->smb2.server.sign_algo < SMB2_SIGNING_AES128_GMAC)
+			{
+				/*
+				 * With the legacy signing algorithms
+				 * we use MID=0 for a cancel with
+				 * ASYNC_ID, some servers don't cope
+				 * with the real MID, while the newer
+				 * algorithms don't allow MID=0.
+				 *
+				 * UINT64_MAX means we already sent
+				 * the cancel.
+				 */
+				state->smb2.cancel_mid = 0;
+			}
 
 			if (state->smb2.notify_async) {
 				tevent_req_defer_callback(req, state->ev);
