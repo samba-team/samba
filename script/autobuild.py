@@ -1418,6 +1418,10 @@ class builder(object):
         self.consumers.append(consumer)
 
     def start_next(self):
+        if self.proc is not None:
+            do_debug("%s: Already running" % self.name)
+            return
+
         if self.producer is not None:
             if not self.producer.done:
                 do_debug("%s: Waiting for producer: %s" % (self.name, self.producer.name))
