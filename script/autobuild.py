@@ -1359,6 +1359,7 @@ class builder(object):
         self.proc = None
         self.done = False
         self.failed = False
+        self.keep_tree = False
         self.attempt = 1
         self.next = 0
         self.stdout_path = "%s/%s.stdout" % (gitroot, self.tag)
@@ -1424,6 +1425,8 @@ class builder(object):
             rmdir_force(self.builder_dir, re_raise=False)
             rmdir_force(self.prefix, re_raise=False)
         if self.producer is not None:
+            # keep the tree of the producer for --resume
+            self.producer.keep_tree = True
             self.producer.consumers.remove(self)
             self.producer.start_next()
 
@@ -1464,7 +1467,7 @@ class builder(object):
                 do_print('%s: Completed OK' % self.name)
                 self.done = True
                 self.write_status("ok")
-            if not options.nocleanup and len(self.consumers) == 0:
+            if not options.nocleanup and not self.keep_tree and len(self.consumers) == 0:
                 do_print('%s: Cleaning up' % self.name)
                 rmdir_force(self.builder_dir)
                 rmdir_force(self.prefix)
@@ -2113,6 +2116,10 @@ the autobuild has been abandoned. Please fix the error and resubmit.
 
 ''' % (options.branch, platform.node(), elapsed_minutes, failed_task, errstr))
 
+if options.keep_going and testbase in cleanup_list:
+    do_print("Keeping %s, use --resume --full-testbase=%s to rerun only "
+             "the tasks which didn't pass" % (testbase, testbase))
+    cleanup_list.remove(testbase)
 cleanup()
 do_print(errstr)
 do_print("Logs in logs.tar.gz")
