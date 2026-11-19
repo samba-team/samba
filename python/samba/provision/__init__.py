@@ -1377,7 +1377,7 @@ def fill_samdb(samdb, lp, names, logger, policyguid,
     # to know what level of AD we are emulating.
 
     # These will be fixed into the database via the database
-    # modifictions below, but we need them set from the start.
+    # modifications below, but we need them set from the start.
     samdb.set_opaque("domainFunctionality", domainFunctionality)
     samdb.set_opaque("forestFunctionality", forestFunctionality)
     samdb.set_opaque("domainControllerFunctionality",
