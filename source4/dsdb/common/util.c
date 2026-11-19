@@ -4127,8 +4127,8 @@ int dsdb_functional_level(struct ldb_context *ldb)
 	unsigned long long *domainFunctionality =
 		talloc_get_type(ldb_get_opaque(ldb, "domainFunctionality"), unsigned long long);
 	if (!domainFunctionality) {
-		/* this is expected during initial provision */
-		DEBUG(4,(__location__ ": WARNING: domainFunctionality not setup\n"));
+		/* this used to happen during initial provision */
+		DBG_ERR("domainFunctionality not setup, using W2K\n");
 		return DS_DOMAIN_FUNCTION_2000;
 	}
 	return *domainFunctionality;

@@ -1379,7 +1379,8 @@ class DCJoinContext(object):
                             domainsid=ctx.domsid,
                             machinepass=ctx.acct_pass,
                             secure_channel_type=ctx.secure_channel_type,
-                            key_version_number=ctx.key_version_number)
+                            key_version_number=ctx.key_version_number,
+                            domain_functional_level=ctx.behavior_version)
 
         if ctx.dns_backend.startswith("BIND9_"):
             setup_bind9_dns(ctx.local_samdb, secrets_ldb,

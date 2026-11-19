@@ -484,11 +484,20 @@ if __name__ == '__main__':
             else:
                 dns_key_version_number = None
 
+            res = ldbs.sam.search(
+                base=domaindn, scope=ldb.SCOPE_BASE, attrs=["msDS-Behavior-Version"]
+            )
+            behavior_version = res[0].get("msDS-Behavior-Version")
+            domain_functional_level = (
+                None if behavior_version is None else int(behavior_version[0])
+            )
+
             secretsdb_setup_dns(ldbs.secrets, names,
                                 paths.private_dir, paths.binddns_dir, realm=names.realm,
                                 dnsdomain=names.dnsdomain,
                                 dns_keytab_path=paths.dns_keytab, dnspass=dnspass,
-                                key_version_number=dns_key_version_number)
+                                key_version_number=dns_key_version_number,
+                                domain_functional_level=domain_functional_level)
 
         else:
             logger.info("dns-%s account already exists" % hostname)

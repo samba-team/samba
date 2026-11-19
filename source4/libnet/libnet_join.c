@@ -70,7 +70,9 @@ static NTSTATUS libnet_JoinADSDomain(struct libnet_context *ctx, struct libnet_J
 	const char *account_dn_str;
 	const char *remote_ldb_url;
 	struct ldb_result *res;
+	struct ldb_result *functional_level_res = NULL;
 	struct ldb_message *msg;
+	int domain_functional_level = -1;
 
 	int ret, rtn;
 
@@ -79,6 +81,11 @@ static NTSTATUS libnet_JoinADSDomain(struct libnet_context *ctx, struct libnet_J
 		"servicePrincipalName",
 		"dNSHostName",
 		"objectGUID",
+		NULL,
+	};
+
+	const char *const functional_level_attrs[] = {
+		"msDS-Behavior-Version",
 		NULL,
 	};
 
@@ -410,6 +417,30 @@ static NTSTATUS libnet_JoinADSDomain(struct libnet_context *ctx, struct libnet_J
 		return NT_STATUS_UNSUCCESSFUL;
 	}
 
+	/* Search for the domain functional level. */
+	ret = ldb_search(remote_ldb,
+			 tmp_ctx,
+			 &functional_level_res,
+			 ldb_get_default_basedn(remote_ldb),
+			 LDB_SCOPE_BASE,
+			 functional_level_attrs,
+			 NULL);
+	if (ret != LDB_SUCCESS) {
+		r->out.error_string = talloc_asprintf(
+			r,
+			"ldb_search for base DN failed - %s",
+			ldb_errstring(remote_ldb));
+		talloc_free(tmp_ctx);
+		return NT_STATUS_UNSUCCESSFUL;
+	}
+
+	if (functional_level_res->count == 1) {
+		domain_functional_level = ldb_msg_find_attr_as_int(
+			functional_level_res->msgs[0],
+			"msDS-Behavior-Version",
+			-1);
+	}
+
 	/* Store the account DN. */
 	r->out.account_dn_str = account_dn_str;
 	talloc_steal(r, account_dn_str);
@@ -424,6 +455,9 @@ static NTSTATUS libnet_JoinADSDomain(struct libnet_context *ctx, struct libnet_J
 
 	/* Store the account GUID. */
 	r->out.account_guid = samdb_result_guid(res->msgs[0], "objectGUID");
+
+	/* Store the domain functional level. */
+	r->out.domain_functional_level = domain_functional_level;
 
 	if (r->in.acct_type == ACB_SVRTRUST) {
 		status = libnet_JoinSite(ctx, remote_ldb, r);
@@ -997,6 +1031,7 @@ NTSTATUS libnet_Join_member(struct libnet_context *ctx,
 	set_secrets->machine_password = r2->out.join_password;
 	set_secrets->key_version_number = r2->out.kvno;
 	set_secrets->domain_sid = r2->out.domain_sid;
+	set_secrets->domain_functional_level = r2->out.domain_functional_level;
 
 	status = provision_store_self_join(ctx, ctx->lp_ctx, ctx->event_ctx, set_secrets, &error_string);
 	if (!NT_STATUS_IS_OK(status)) {

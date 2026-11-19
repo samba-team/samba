@@ -53,6 +53,7 @@ struct provision_store_self_join_settings {
 	const char *machine_password;
 	int key_version_number;
 	struct dom_sid *domain_sid;
+	int domain_functional_level;
 };
 
 NTSTATUS provision_bare(TALLOC_CTX *mem_ctx, struct loadparm_context *lp_ctx,

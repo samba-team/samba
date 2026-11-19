@@ -909,7 +909,8 @@ def secretsdb_self_join(secretsdb, domain,
                         netbiosname, machinepass, domainsid=None,
                         realm=None, dnsdomain=None,
                         key_version_number=1,
-                        secure_channel_type=SEC_CHAN_WKSTA):
+                        secure_channel_type=SEC_CHAN_WKSTA,
+                        domain_functional_level=None):
     """Add domain join-specific bits to a secrets database.
 
     :param secretsdb: Ldb Handle to the secrets database
@@ -929,6 +930,11 @@ def secretsdb_self_join(secretsdb, domain,
     else:
         dnsname = None
     shortname = netbiosname.lower()
+
+    if domain_functional_level is not None:
+        # Set the domain functionality prior to keytab operations so that
+        # appropriate keytypes may be generated.
+        secretsdb.set_opaque("domainFunctionality", domain_functional_level)
 
     # We don't need to set msg["flatname"] here, because rdn_name will handle
     # it, and it causes problems for modifies anyway
@@ -1982,7 +1988,8 @@ def provision_fill(samdb, secrets_ldb, logger, names, paths,
         secretsdb_self_join(secrets_ldb, domain=names.domain,
                             realm=names.realm, dnsdomain=names.dnsdomain,
                             netbiosname=names.netbiosname, domainsid=names.domainsid,
-                            machinepass=machinepass, secure_channel_type=SEC_CHAN_BDC)
+                            machinepass=machinepass, secure_channel_type=SEC_CHAN_BDC,
+                            domain_functional_level=dom_for_fun_level)
 
         # Now set up the right msDS-SupportedEncryptionTypes into the DB
         # In future, this might be determined from some configuration
@@ -2311,6 +2318,8 @@ def provision(logger, session_info, smbconf=None,
     logger.info("Setting up secrets.ldb")
     secrets_ldb = setup_secretsdb(paths,
                                   session_info=session_info, lp=lp)
+
+    secrets_ldb.set_opaque("domainFunctionality", dom_for_fun_level)
 
     try:
         logger.info("Setting up the registry")

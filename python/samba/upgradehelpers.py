@@ -594,6 +594,17 @@ def update_machine_account_password(samdb, secrets_ldb, names):
         kvno = int(str(res[0]["msDs-keyVersionNumber"]))
         secChanType = int(secrets_msg[0]["secureChannelType"][0])
 
+        res = samdb.search(
+            base=samdb.get_default_basedn(),
+            scope=ldb.SCOPE_BASE,
+            attrs=["msDS-Behavior-Version"],
+        )
+        assert len(res) == 1
+        behavior_version = res[0].get("msDS-Behavior-Version")
+        domain_functional_level = (
+            None if behavior_version is None else int(behavior_version[0])
+        )
+
         secretsdb_self_join(secrets_ldb, domain=names.domain,
                             realm=names.realm,
                             domainsid=names.domainsid,
@@ -601,7 +612,8 @@ def update_machine_account_password(samdb, secrets_ldb, names):
                             netbiosname=names.netbiosname,
                             machinepass=machinepass,
                             key_version_number=kvno,
-                            secure_channel_type=secChanType)
+                            secure_channel_type=secChanType,
+                            domain_functional_level=domain_functional_level)
     else:
         raise ProvisioningError("Unable to find a Secure Channel"
                                 "of type SEC_CHAN_BDC")

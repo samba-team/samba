@@ -667,7 +667,8 @@ def add_dc_msdcs_records(samdb, forestdn, prefix, site, dnsforest, hostname,
 
 
 def secretsdb_setup_dns(secretsdb, names, private_dir, binddns_dir, realm,
-                        dnsdomain, dns_keytab_path, dnspass, key_version_number):
+                        dnsdomain, dns_keytab_path, dnspass, key_version_number,
+                        domain_functional_level=None):
     """Add DNS specific bits to a secrets database.
 
     :param secretsdb: Ldb Handle to the secrets database
@@ -682,6 +683,9 @@ def secretsdb_setup_dns(secretsdb, names, private_dir, binddns_dir, realm,
 
     if key_version_number is None:
         key_version_number = 1
+
+    if domain_functional_level is not None:
+        secretsdb.set_opaque("domainFunctionality", domain_functional_level)
 
     # This will create the dns.keytab file in the private_dir when it is
     # committed!

@@ -465,6 +465,17 @@ NTSTATUS provision_store_self_join(TALLOC_CTX *mem_ctx, struct loadparm_context 
 		goto out;
 	}
 
+	if (settings->domain_functional_level != -1) {
+		if (!dict_insert(parameters,
+				 "domain_functional_level",
+				 PyLong_FromLong(
+					 settings->domain_functional_level)))
+		{
+			status = NT_STATUS_UNSUCCESSFUL;
+			goto out;
+		}
+	}
+
 	py_result = call_wrapper(provision_fn, parameters);
 
 	if (py_result == NULL) {

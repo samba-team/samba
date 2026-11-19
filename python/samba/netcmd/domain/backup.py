@@ -641,7 +641,8 @@ class cmd_domain_backup_restore(cmd_fsmo_seize):
                             netbiosname=ctx.myname, domainsid=ctx.domsid,
                             machinepass=ctx.acct_pass,
                             key_version_number=ctx.key_version_number,
-                            secure_channel_type=misc.SEC_CHAN_BDC)
+                            secure_channel_type=misc.SEC_CHAN_BDC,
+                            domain_functional_level=ctx.behavior_version)
 
         # Seize DNS roles
         domain_dn = samdb.domain_dn()

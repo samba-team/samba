@@ -61,6 +61,7 @@ struct libnet_JoinDomain {
 		struct policy_handle *user_handle;
 		struct dom_sid *account_sid;
 		struct GUID account_guid;
+		int domain_functional_level;
 	} out;
 };
 
