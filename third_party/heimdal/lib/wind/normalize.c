@@ -308,9 +308,13 @@ _wind_stringprep_normalize(const uint32_t *in, size_t in_len,
 	return 0;
     }
 
+    if (in_len > SIZE_MAX / 4)
+	return ENOMEM;
     tmp_len = in_len * 4;
     if (tmp_len < MAX_LENGTH_CANON)
 	tmp_len = MAX_LENGTH_CANON;
+    if (tmp_len > SIZE_MAX / sizeof(uint32_t))
+	return ENOMEM;
     tmp = malloc(tmp_len * sizeof(uint32_t));
     if (tmp == NULL)
 	return ENOMEM;
