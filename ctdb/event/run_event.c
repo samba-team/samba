@@ -523,7 +523,7 @@ static void run_debug_done(struct tevent_req *subreq)
 		subreq, struct tevent_req);
 	struct run_debug_state *state = tevent_req_data(
 		req, struct run_debug_state);
-	char *output;
+	char *output = NULL;
 	int ret;
 	bool status;
 
