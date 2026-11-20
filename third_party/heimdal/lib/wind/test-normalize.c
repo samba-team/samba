@@ -153,6 +153,30 @@ test_leading_combining_overrun(void)
     return 0;
 }
 
+static int
+test_allocation_overflow(void)
+{
+    const uint32_t in = 0;
+    uint32_t out = 0xdeadbeef;
+    size_t out_len = 1;
+    int ret;
+
+    ret = _wind_stringprep_normalize(&in, SIZE_MAX / 4 + 1,
+				      &out, &out_len);
+    if (ret != ENOMEM || out != 0xdeadbeef) {
+	printf("normalization input length overflow was not rejected\n");
+	return 1;
+    }
+
+    ret = _wind_stringprep_normalize(&in, SIZE_MAX / (4 * sizeof(in)) + 2,
+				      &out, &out_len);
+    if (ret != ENOMEM || out != 0xdeadbeef) {
+	printf("normalization byte count overflow was not rejected\n");
+	return 1;
+    }
+    return 0;
+}
+
 int
 main(int argc, char **argv)
 {
@@ -192,5 +216,6 @@ main(int argc, char **argv)
     }
     fclose(f);
     failures += test_leading_combining_overrun();
+    failures += test_allocation_overflow();
     return failures != 0;
 }
