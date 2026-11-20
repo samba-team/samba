@@ -1970,7 +1970,7 @@ The last %u lines of %s.stderr:
                text, logs)
 
 
-def email_success(elapsed_time, log_base=None):
+def email_success(elapsed_time, log_base=None, errstr=None):
     '''send an email to options.email about a successful build'''
     if log_base is None:
         log_base = gitroot
@@ -1980,6 +1980,12 @@ Dear Developer,
 Your autobuild on %s has succeeded after %.1f minutes.
 
 ''' % (platform.node(), elapsed_time / 60.)
+
+    if errstr is not None and errstr != "All OK":
+        text += '''
+%s
+
+''' % errstr
 
     if options.restrict_tests:
         text += """
@@ -2094,7 +2100,7 @@ if status == 0:
         blist.tarlogs("logs.tar.gz")
         do_print("Logs in logs.tar.gz")
     if options.always_email:
-        email_success(elapsed_time, log_base=options.log_base)
+        email_success(elapsed_time, log_base=options.log_base, errstr=errstr)
     blist.remove_logs()
     cleanup()
     do_print(errstr)
