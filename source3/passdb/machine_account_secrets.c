@@ -1022,8 +1022,10 @@ static NTSTATUS secrets_store_domain_info(const struct secrets_domain_info1 *inf
 	return NT_STATUS_OK;
 }
 
-static int secrets_domain_info_kerberos_keys(struct secrets_domain_info1_password *p,
-					     const char *salt_principal)
+static int secrets_domain_info_kerberos_keys(
+	struct secrets_domain_info1_password *p,
+	uint32_t supported_enc_types,
+	const char *salt_principal)
 {
 #ifdef HAVE_ADS
 	krb5_error_code krb5_ret;
@@ -1041,6 +1043,8 @@ static int secrets_domain_info_kerberos_keys(struct secrets_domain_info1_passwor
 	struct secrets_domain_info1_kerberos_key *keys = NULL;
 	uint16_t idx = 0;
 	char *salt_data = NULL;
+	const bool have_supported_enc_types = supported_enc_types != 0;
+	bool generated_key = false;
 
 	/*
 	 * We calculate:
@@ -1052,10 +1056,13 @@ static int secrets_domain_info_kerberos_keys(struct secrets_domain_info1_passwor
 	 * and ENCTYPE_DES_CBC_MD5
 	 * as they are no longer supported.
 	 *
-	 * Note we store all enctypes we support,
-	 * including the weak encryption types,
-	 * but that's no problem as we also
-	 * store the cleartext password anyway.
+	 * We store the strongest encryption type we
+	 * know the principal supports. If we don't
+	 * know what encryption types it supports,
+	 * we store all enctypes, including the weak
+	 * encryption types, but that's no problem
+	 * as we also store the cleartext password
+	 * anyway.
 	 *
 	 * Which values are then used to construct
 	 * a keytab is configured at runtime and the
@@ -1068,15 +1075,6 @@ static int secrets_domain_info_kerberos_keys(struct secrets_domain_info1_passwor
 				 struct secrets_domain_info1_kerberos_key,
 				 max_keys);
 	if (keys == NULL) {
-		return ENOMEM;
-	}
-
-	arc4_b = data_blob_talloc_s(keys,
-				  p->nt_hash.hash,
-				  sizeof(p->nt_hash.hash));
-	if (arc4_b.data == NULL) {
-		DBG_ERR("data_blob_talloc failed for arcfour-hmac-md5.\n");
-		TALLOC_FREE(keys);
 		return ENOMEM;
 	}
 
@@ -1128,81 +1126,111 @@ static int secrets_domain_info_kerberos_keys(struct secrets_domain_info1_passwor
 	cleartext_utf8.data = (void *)cleartext_utf8_b.data;
 	cleartext_utf8.length = cleartext_utf8_b.length;
 
-	krb5_ret = smb_krb5_create_key_from_string(krb5_ctx,
-						   NULL,
-						   &salt,
-						   &cleartext_utf8,
-						   ENCTYPE_AES256_CTS_HMAC_SHA1_96,
-						   &key);
-	if (krb5_ret != 0) {
-		DBG_ERR("generation of a aes256-cts-hmac-sha1-96 key failed: %s\n",
-			smb_get_krb5_error_message(krb5_ctx, krb5_ret, keys));
-		krb5_free_context(krb5_ctx);
-		TALLOC_FREE(keys);
-		TALLOC_FREE(salt_data);
-		return krb5_ret;
-	}
-	aes_256_b = data_blob_talloc_s(keys,
-				     KRB5_KEY_DATA(&key),
-				     KRB5_KEY_LENGTH(&key));
-	krb5_free_keyblock_contents(krb5_ctx, &key);
-	if (aes_256_b.data == NULL) {
-		DBG_ERR("data_blob_talloc failed for aes-256.\n");
-		krb5_free_context(krb5_ctx);
-		TALLOC_FREE(keys);
-		TALLOC_FREE(salt_data);
-		return ENOMEM;
+	if (!have_supported_enc_types ||
+	    supported_enc_types & ENC_HMAC_SHA1_96_AES256)
+	{
+		krb5_ret = smb_krb5_create_key_from_string(
+			krb5_ctx,
+			NULL,
+			&salt,
+			&cleartext_utf8,
+			ENCTYPE_AES256_CTS_HMAC_SHA1_96,
+			&key);
+		if (krb5_ret != 0) {
+			DBG_ERR("generation of a aes256-cts-hmac-sha1-96 key "
+				"failed: %s\n",
+				smb_get_krb5_error_message(krb5_ctx,
+							   krb5_ret,
+							   keys));
+			krb5_free_context(krb5_ctx);
+			TALLOC_FREE(keys);
+			TALLOC_FREE(salt_data);
+			return krb5_ret;
+		}
+		aes_256_b = data_blob_talloc_s(keys,
+					       KRB5_KEY_DATA(&key),
+					       KRB5_KEY_LENGTH(&key));
+		krb5_free_keyblock_contents(krb5_ctx, &key);
+		if (aes_256_b.data == NULL) {
+			DBG_ERR("data_blob_talloc failed for aes-256.\n");
+			krb5_free_context(krb5_ctx);
+			TALLOC_FREE(keys);
+			TALLOC_FREE(salt_data);
+			return ENOMEM;
+		}
+
+		keys[idx].keytype		= ENCTYPE_AES256_CTS_HMAC_SHA1_96;
+		keys[idx].iteration_count	= 4096;
+		keys[idx].value			= aes_256_b;
+		idx += 1;
+
+		generated_key = true;
 	}
 
-	krb5_ret = smb_krb5_create_key_from_string(krb5_ctx,
-						   NULL,
-						   &salt,
-						   &cleartext_utf8,
-						   ENCTYPE_AES128_CTS_HMAC_SHA1_96,
-						   &key);
-	if (krb5_ret != 0) {
-		DBG_ERR("generation of a aes128-cts-hmac-sha1-96 key failed: %s\n",
-			smb_get_krb5_error_message(krb5_ctx, krb5_ret, keys));
-		krb5_free_context(krb5_ctx);
-		TALLOC_FREE(keys);
-		TALLOC_FREE(salt_data);
-		return krb5_ret;
-	}
-	aes_128_b = data_blob_talloc_s(keys,
-				     KRB5_KEY_DATA(&key),
-				     KRB5_KEY_LENGTH(&key));
-	krb5_free_keyblock_contents(krb5_ctx, &key);
-	if (aes_128_b.data == NULL) {
-		DBG_ERR("data_blob_talloc failed for aes-128.\n");
-		krb5_free_context(krb5_ctx);
-		TALLOC_FREE(keys);
-		TALLOC_FREE(salt_data);
-		return ENOMEM;
+	if (!have_supported_enc_types ||
+	    (!generated_key && supported_enc_types & ENC_HMAC_SHA1_96_AES128))
+	{
+		krb5_ret = smb_krb5_create_key_from_string(
+			krb5_ctx,
+			NULL,
+			&salt,
+			&cleartext_utf8,
+			ENCTYPE_AES128_CTS_HMAC_SHA1_96,
+			&key);
+		if (krb5_ret != 0) {
+			DBG_ERR("generation of a aes128-cts-hmac-sha1-96 key "
+				"failed: %s\n",
+				smb_get_krb5_error_message(krb5_ctx,
+							   krb5_ret,
+							   keys));
+			krb5_free_context(krb5_ctx);
+			TALLOC_FREE(keys);
+			TALLOC_FREE(salt_data);
+			return krb5_ret;
+		}
+		aes_128_b = data_blob_talloc_s(keys,
+					       KRB5_KEY_DATA(&key),
+					       KRB5_KEY_LENGTH(&key));
+		krb5_free_keyblock_contents(krb5_ctx, &key);
+		if (aes_128_b.data == NULL) {
+			DBG_ERR("data_blob_talloc failed for aes-128.\n");
+			krb5_free_context(krb5_ctx);
+			TALLOC_FREE(keys);
+			TALLOC_FREE(salt_data);
+			return ENOMEM;
+		}
+
+		keys[idx].keytype		= ENCTYPE_AES128_CTS_HMAC_SHA1_96;
+		keys[idx].iteration_count	= 4096;
+		keys[idx].value			= aes_128_b;
+		idx += 1;
+
+		generated_key = true;
 	}
 
 	krb5_free_context(krb5_ctx);
 no_kerberos:
 
-	if (aes_256_b.length != 0) {
-		keys[idx].keytype		= ENCTYPE_AES256_CTS_HMAC_SHA1_96;
-		keys[idx].iteration_count	= 4096;
-		keys[idx].value			= aes_256_b;
-		idx += 1;
-	}
-
-	if (aes_128_b.length != 0) {
-		keys[idx].keytype		= ENCTYPE_AES128_CTS_HMAC_SHA1_96;
-		keys[idx].iteration_count	= 4096;
-		keys[idx].value			= aes_128_b;
-		idx += 1;
-	}
-
 #endif /* HAVE_ADS */
 
-	keys[idx].keytype		= ENCTYPE_ARCFOUR_HMAC;
-	keys[idx].iteration_count	= 4096;
-	keys[idx].value			= arc4_b;
-	idx += 1;
+	if (!have_supported_enc_types ||
+	    (!generated_key && supported_enc_types & ENC_RC4_HMAC_MD5))
+	{
+		arc4_b = data_blob_talloc_s(keys,
+					    p->nt_hash.hash,
+					    sizeof(p->nt_hash.hash));
+		if (arc4_b.data == NULL) {
+			DBG_ERR("data_blob_talloc failed for "
+				"arcfour-hmac-md5.\n");
+			TALLOC_FREE(keys);
+			return ENOMEM;
+		}
+
+		keys[idx].keytype = ENCTYPE_ARCFOUR_HMAC;
+		keys[idx].iteration_count = 4096;
+		keys[idx].value = arc4_b;
+		idx += 1;
+	}
 
 	p->salt_data = salt_data;
 	p->default_iteration_count = 4096;
@@ -1213,6 +1241,7 @@ no_kerberos:
 
 static NTSTATUS secrets_domain_info_password_create(TALLOC_CTX *mem_ctx,
 				const char *cleartext_unix,
+				uint32_t supported_enc_types,
 				const char *salt_principal,
 				NTTIME change_time,
 				const char *change_server,
@@ -1256,7 +1285,9 @@ static NTSTATUS secrets_domain_info_password_create(TALLOC_CTX *mem_ctx,
 	       p->cleartext_blob.length);
 
 	talloc_set_destructor(p, password_nt_hash_destructor);
-	ret = secrets_domain_info_kerberos_keys(p, salt_principal);
+	ret = secrets_domain_info_kerberos_keys(p,
+						supported_enc_types,
+						salt_principal);
 	if (ret != 0) {
 		NTSTATUS status = krb5_to_nt_status(ret);
 		TALLOC_FREE(p);
@@ -1450,6 +1481,7 @@ NTSTATUS secrets_fetch_or_upgrade_domain_info(const char *domain,
 
 	status = secrets_domain_info_password_create(info,
 						     pw,
+						     info->supported_enc_types,
 						     info->salt_principal,
 						     last_set_nt, server,
 						     &info->password);
@@ -1469,6 +1501,7 @@ NTSTATUS secrets_fetch_or_upgrade_domain_info(const char *domain,
 	if (old_pw != NULL) {
 		status = secrets_domain_info_password_create(info,
 							     old_pw,
+							     info->supported_enc_types,
 							     info->salt_principal,
 							     0, server,
 							     &info->old_password);
@@ -1600,6 +1633,7 @@ NTSTATUS secrets_store_JoinCtx(const struct libnet_JoinCtx *r)
 
 	status = secrets_domain_info_password_create(info,
 						     r->in.machine_password,
+						     info->supported_enc_types,
 						     info->salt_principal,
 						     now, r->in.dc_name,
 						     &info->password);
@@ -1718,6 +1752,7 @@ NTSTATUS secrets_prepare_password_change(const char *domain, const char *dcname,
 	} else {
 		status = secrets_domain_info_password_create(next,
 							     cleartext_unix,
+							     info->supported_enc_types,
 							     info->salt_principal,
 							     now, dcname,
 							     &next->password);
