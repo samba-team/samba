@@ -1,4 +1,41 @@
                    ==============================
+                   Release Notes for Samba 4.25.3
+                         XXXXXXXX XX, 2026
+                   ==============================
+
+
+REMOVED FEATURES
+================
+
+AES-128-GMAC signing removed
+----------------------------
+
+The SMB 3.1.1 signing algorithm AES-128-GMAC, which was
+preferred by default since Samba 4.15, reuses nonces when
+a session is bound to an additional connection
+(multichannel), see CVE-2026-126983. As this can't be
+fixed without a protocol change, it was removed from the
+Samba client and server.
+
+The default of "client smb3 signing algorithms" and
+"server smb3 signing algorithms" is now
+"AES-128-CMAC, HMAC-SHA256". If AES-128-GMAC is still listed
+in an existing configuration, it is ignored with a warning,
+testparm and samba-tool testparm also warn about it.
+
+
+smb.conf changes
+================
+
+  Parameter Name                          Description     Default
+  --------------                          -----------     -------
+  client smb3 signing algorithms          Changed default AES-128-CMAC, HMAC-SHA256
+  server smb3 signing algorithms          Changed default AES-128-CMAC, HMAC-SHA256
+
+
+Release notes for older releases follow:
+----------------------------------------
+                   ==============================
                    Release Notes for Samba 4.25.2
                          November 30, 2026
                    ==============================
@@ -198,8 +235,7 @@ database (https://bugzilla.samba.org/).
 ======================================================================
 
 
-Release notes for older releases follow:
-----------------------------------------
+----------------------------------------------------------------------
                    ==============================
                    Release Notes for Samba 4.25.1
                           October 23, 2026
