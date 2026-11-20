@@ -1530,6 +1530,7 @@ class buildlist(object):
     def __init__(self, tasknames, rebase_url, rebase_branch="master"):
         self.tail_proc = None
         self.retry = None
+        self.aborted = False
         if not tasknames:
             if options.restrict_tests:
                 tasknames = ["samba-test-only"]
@@ -1679,11 +1680,18 @@ class buildlist(object):
             if os.WIFSIGNALED(b.status) or os.WEXITSTATUS(b.status) != 0:
                 errstr = "%s: [%s] failed '%s' with status %d" % (b.name, b.stage, b.cmd, b.status)
                 do_print(errstr)
-                if b.attempt <= options.retry_failed:
+                # Only failing tests may be flapping, everything
+                # else (configure, make, install, check-clean-tree, ...)
+                # needs a fix and fails the whole autobuild.
+                is_test = "test" in b.stage
+                if is_test and b.attempt <= options.retry_failed:
                     b.restart()
                     continue
-                if not options.keep_going:
+                if not options.keep_going or not is_test:
                     self.kill_kids()
+                    self.aborted = True
+                    if len(failures) > 0:
+                        errstr += "\n   " + "\n   ".join([f[4] for f in failures])
                     return (b.status, b.name, b.stage, b.tag, errstr)
                 failures.append((b.status, b.name, b.stage, b.tag, errstr))
                 b.mark_failed()
@@ -2131,7 +2139,7 @@ the autobuild has been abandoned. Please fix the error and resubmit.
 
 ''' % (options.branch, platform.node(), elapsed_minutes, failed_task, errstr))
 
-if options.keep_going and testbase in cleanup_list:
+if options.keep_going and not blist.aborted and testbase in cleanup_list:
     do_print("Keeping %s, use --resume --full-testbase=%s to rerun only "
              "the tasks which didn't pass" % (testbase, testbase))
     cleanup_list.remove(testbase)
