@@ -391,14 +391,13 @@ struct tevent_req *run_proc_send(TALLOC_CTX *mem_ctx,
 
 	state->proc->req = req;
 	DLIST_ADD(run_ctx->plist, state->proc);
+	talloc_set_destructor(state, run_proc_state_destructor);
 
 	ret = proc_start(state->proc, ev, path, argv, stdin_fd);
 	if (ret != 0) {
 		tevent_req_error(req, ret);
 		return tevent_req_post(req, ev);
 	}
-
-	talloc_set_destructor(state, run_proc_state_destructor);
 
 	if (! tevent_timeval_is_zero(&timeout)) {
 		struct tevent_req *subreq;
