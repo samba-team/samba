@@ -3,7 +3,11 @@
 case "$1" in
 "monitor") exit 0 ;;
 "failure") exit 1 ;;
-"timeout") sleep 99 ;;
+"timeout")
+	# Must still be terminated after debugging
+	trap '' TERM
+	sleep 99
+	;;
 "verbose")
 	echo "Running event $1"
 	exit 0

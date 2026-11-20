@@ -507,7 +507,7 @@ static void run_debug_done(struct tevent_req *subreq)
 		talloc_free(output);
 	}
 
-	kill(-state->pid, SIGTERM);
+	kill(-state->pid, SIGKILL);
 	tevent_req_done(req);
 }
 
