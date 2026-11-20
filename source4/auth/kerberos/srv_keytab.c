@@ -56,6 +56,7 @@ static krb5_error_code keytab_add_keys(TALLOC_CTX *parent_ctx,
 				       const char *password_s,
 				       krb5_context context,
 				       krb5_enctype *enctypes,
+				       bool generate_weaker_keys,
 				       krb5_keytab keytab,
 				       const char **error_string)
 {
@@ -63,9 +64,18 @@ static krb5_error_code keytab_add_keys(TALLOC_CTX *parent_ctx,
 	krb5_error_code ret;
 	krb5_data password;
 	char *unparsed;
+	krb5_enctype strongest_enctypes[] = {ENCTYPE_NULL, ENCTYPE_NULL};
 
 	password.data = discard_const_p(char, password_s);
 	password.length = strlen(password_s);
+
+	if (!generate_weaker_keys) {
+		/*
+		 * Only add a key with the strongest available encryption type.
+		 */
+		strongest_enctypes[0] = krb5_strongest_enctype(enctypes);
+		enctypes = strongest_enctypes;
+	}
 
 	for (i = 0; enctypes[i]; i++) {
 		krb5_keytab_entry entry;
@@ -152,6 +162,7 @@ static krb5_error_code smb_krb5_fill_keytab(TALLOC_CTX *parent_ctx,
 					    const char *new_secret,
 					    const char *old_secret,
 					    uint32_t supp_enctypes,
+					    bool generate_weaker_keys,
 					    uint32_t num_principals,
 					    krb5_principal *principals,
 					    krb5_context context,
@@ -201,8 +212,14 @@ static krb5_error_code smb_krb5_fill_keytab(TALLOC_CTX *parent_ctx,
 	ret = keytab_add_keys(mem_ctx,
 			      num_principals,
 			      principals,
-			      salt_princ, kvno, new_secret,
-			      context, enctypes, keytab, &error_string);
+			      salt_princ,
+			      kvno,
+			      new_secret,
+			      context,
+			      enctypes,
+			      generate_weaker_keys,
+			      keytab,
+			      &error_string);
 	if (ret) {
 		*perror_string = talloc_steal(parent_ctx, error_string);
 		goto done;
@@ -212,8 +229,14 @@ static krb5_error_code smb_krb5_fill_keytab(TALLOC_CTX *parent_ctx,
 		ret = keytab_add_keys(mem_ctx,
 				      num_principals,
 				      principals,
-				      salt_princ, kvno - 1, old_secret,
-				      context, enctypes, keytab, &error_string);
+				      salt_princ,
+				      kvno - 1,
+				      old_secret,
+				      context,
+				      enctypes,
+				      generate_weaker_keys,
+				      keytab,
+				      &error_string);
 		if (ret) {
 			*perror_string = talloc_steal(parent_ctx, error_string);
 		}
@@ -399,6 +422,7 @@ NTSTATUS smb_krb5_fill_keytab_gmsa_keys(TALLOC_CTX *mem_ctx,
 				   managed_pw_utf8,
 				   previous_managed_pw_utf8,
 				   supported_enctypes,
+				   true,
 				   1,
 				   &principal,
 				   context,
@@ -436,6 +460,7 @@ NTSTATUS smb_krb5_fill_keytab_gmsa_keys(TALLOC_CTX *mem_ctx,
  * @param[in] old_secret	Old password
  * @param[in] kvno		Current key version number
  * @param[in] supp_enctypes	msDS-SupportedEncryptionTypes bit-field
+ * @param[in] generate_weaker_keys Generate keys using weaker encryption types
  * @param[in] delete_all_kvno	Removes all obsolete entries, without
  * 				recreating the keytab.
  * @param[out] _keytab		If supplied, returns the keytab
@@ -455,6 +480,7 @@ krb5_error_code smb_krb5_update_keytab(TALLOC_CTX *parent_ctx,
 				const char *old_secret,
 				int kvno,
 				uint32_t supp_enctypes,
+				bool generate_weaker_keys,
 				bool delete_all_kvno,
 			        krb5_keytab *_keytab,
 				const char **perror_string)
@@ -543,6 +569,7 @@ krb5_error_code smb_krb5_update_keytab(TALLOC_CTX *parent_ctx,
 				    saltPrincipal,
 				    kvno, new_secret, old_secret,
 				    supp_enctypes,
+				    generate_weaker_keys,
 				    num_principals,
 				    principals,
 				    context, keytab,
@@ -616,7 +643,7 @@ krb5_error_code smb_krb5_create_memory_keytab(TALLOC_CTX *parent_ctx,
 	ret = smb_krb5_update_keytab(mem_ctx, context,
 				     *keytab_name, samAccountName, realm,
 				     NULL, 0, salt_principal, new_secret, NULL,
-				     kvno, ENC_ALL_TYPES,
+				     kvno, ENC_ALL_TYPES, true,
 				     false, keytab, &error_string);
 	if (ret == 0) {
 		talloc_steal(parent_ctx, *keytab_name);

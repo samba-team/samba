@@ -35,6 +35,7 @@
 #include "system/kerberos.h"
 #include "auth/kerberos/kerberos.h"
 #include "auth/kerberos/kerberos_srv_keytab.h"
+#include "dsdb/samdb/samdb.h"
 #include "dsdb/samdb/ldb_modules/util.h"
 #include "param/secrets.h"
 
@@ -377,8 +378,9 @@ static int update_kt_prepare_commit(struct ldb_module *module)
 	struct update_kt_private *data = talloc_get_type(ldb_module_get_private(module), struct update_kt_private);
 	struct dn_list *p;
 	struct smb_krb5_context *smb_krb5_context;
+	struct loadparm_context *lp_ctx = ldb_get_opaque(ldb, "loadparm");
 	int krb5_ret = smb_krb5_init_context(data,
-					     ldb_get_opaque(ldb, "loadparm"),
+					     lp_ctx,
 					     &smb_krb5_context);
 	TALLOC_CTX *tmp_ctx = NULL;
 
@@ -438,7 +440,8 @@ static int update_kt_prepare_commit(struct ldb_module *module)
 						  ldb_msg_find_attr_as_string(p->msg, "secret", NULL),
 						  ldb_msg_find_attr_as_string(p->msg, "priorSecret", NULL),
 						  ldb_msg_find_attr_as_int(p->msg, "msDS-KeyVersionNumber", 0),
-						  (uint32_t)ldb_msg_find_attr_as_int(p->msg, "msDS-SupportedEncryptionTypes", ENC_ALL_TYPES),
+						  dsdb_supported_enctypes(ldb, lp_ctx, p->msg),
+						  false,
 						  p->do_delete, NULL, &error_string);
 		if (krb5_ret != 0) {
 			ldb_asprintf_errstring(ldb, "Failed to update keytab from entry %s in %s: %s",
