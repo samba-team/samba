@@ -162,6 +162,121 @@ static bool test_QueryServiceStatusEx(struct torture_context *tctx, struct dcerp
 	return true;
 }
 
+static bool test_QueryServiceStatusEx_large_buffer(
+	struct torture_context *tctx,
+	struct dcerpc_pipe *p)
+{
+	struct svcctl_QueryServiceStatusEx r = {};
+	struct svcctl_QueryServiceStatus q = {};
+	struct policy_handle h = {}, s = {};
+	NTSTATUS status;
+	struct dcerpc_binding_handle *b = p->binding_handle;
+	struct SERVICE_STATUS_PROCESS info = {};
+	struct SERVICE_STATUS service_status = {};
+	ndr_push_flags_fn_t push = NULL;
+	enum ndr_err_code ndr_err;
+	DATA_BLOB blob = {};
+	size_t info_size;
+	uint8_t *buffer = NULL;
+	uint32_t offered = 8192;
+	uint32_t needed = 0;
+	size_t i;
+	bool ok;
+
+	push = (ndr_push_flags_fn_t)ndr_push_SERVICE_STATUS_PROCESS;
+	info_size = ndr_size_struct(&info, 0, push);
+	torture_assert(tctx, info_size != 0, "ndr_size_struct failed");
+
+	ok = test_OpenSCManager(b, tctx, &h);
+	if (!ok) {
+		return false;
+	}
+
+	ok = test_OpenService(b, tctx, &h, TORTURE_DEFAULT_SERVICE, &s);
+	if (!ok) {
+		return false;
+	}
+
+	buffer = talloc_array(tctx, uint8_t, offered);
+	torture_assert_not_null(tctx, buffer, "talloc_array failed");
+
+	r.in.handle = &s;
+	r.in.info_level = SVC_STATUS_PROCESS_INFO;
+	r.in.offered = offered;
+	r.out.buffer = buffer;
+	r.out.needed = &needed;
+
+	status = dcerpc_svcctl_QueryServiceStatusEx_r(b, tctx, &r);
+	torture_assert_ntstatus_ok(tctx,
+				   status,
+				   "QueryServiceStatusEx failed!");
+	torture_assert_werr_ok(tctx,
+			       r.out.result,
+			       "QueryServiceStatusEx failed!");
+
+	/*
+	 * The status at the start of the buffer must match what
+	 * QueryServiceStatus returns
+	 */
+	blob = data_blob_const(buffer, offered);
+	ndr_err = ndr_pull_struct_blob(
+		&blob,
+		tctx,
+		&info,
+		(ndr_pull_flags_fn_t)ndr_pull_SERVICE_STATUS_PROCESS);
+	torture_assert_ndr_success(tctx,
+				   ndr_err,
+				   "ndr_pull_SERVICE_STATUS_PROCESS failed");
+
+	q.in.handle = &s;
+	q.out.service_status = &service_status;
+
+	status = dcerpc_svcctl_QueryServiceStatus_r(b, tctx, &q);
+	torture_assert_ntstatus_ok(tctx, status, "QueryServiceStatus failed!");
+	torture_assert_werr_ok(tctx,
+			       q.out.result,
+			       "QueryServiceStatus failed!");
+
+	torture_assert_int_equal(tctx,
+				 info.status.type,
+				 service_status.type,
+				 "Wrong service type");
+	torture_assert_int_equal(tctx,
+				 info.status.state,
+				 service_status.state,
+				 "Wrong service state");
+	torture_assert_int_equal(tctx,
+				 info.status.controls_accepted,
+				 service_status.controls_accepted,
+				 "Wrong controls_accepted");
+
+	/*
+	 * The server must not return anything beyond the
+	 * SERVICE_STATUS_PROCESS structure in the oversized buffer
+	 */
+	for (i = info_size; i < offered; i++) {
+		torture_assert_int_equal(tctx,
+					 buffer[i],
+					 0,
+					 "Non-zero byte after "
+					 "SERVICE_STATUS_PROCESS");
+	}
+
+	TALLOC_FREE(buffer);
+
+	ok = test_CloseServiceHandle(b, tctx, &s);
+	if (!ok) {
+		return false;
+	}
+
+	ok = test_CloseServiceHandle(b, tctx, &h);
+	if (!ok) {
+		return false;
+	}
+
+	return true;
+}
+
 static bool test_QueryServiceConfigW(struct torture_context *tctx,
 				     struct dcerpc_pipe *p)
 {
@@ -823,6 +938,14 @@ struct torture_suite *torture_rpc_svcctl(TALLOC_CTX *mem_ctx)
 				   test_ControlServiceExW);
 	torture_rpc_tcase_add_test(tcase, "ChangeServiceConfigW",
 				   test_ChangeServiceConfigW);
+
+	/*
+	 * Run this last: An unfixed server might crash and take down
+	 * the pipe for any tests after it
+	 */
+	torture_rpc_tcase_add_test(tcase,
+				   "QueryServiceStatusEx_large_buffer",
+				   test_QueryServiceStatusEx_large_buffer);
 
 	return suite;
 }
