@@ -648,6 +648,7 @@ WERROR _svcctl_QueryServiceStatusEx(struct pipes_struct *p,
 				    struct svcctl_QueryServiceStatusEx *r)
 {
 	SERVICE_INFO *info = find_service_info_by_hnd( p, r->in.handle );
+	DATA_BLOB blob = {};
 	uint32_t buffer_size;
 
 	/* perform access checks */
@@ -665,9 +666,8 @@ WERROR _svcctl_QueryServiceStatusEx(struct pipes_struct *p,
 	switch ( r->in.info_level ) {
 		case SVC_STATUS_PROCESS_INFO:
 		{
-			struct SERVICE_STATUS_PROCESS svc_stat_proc;
+			struct SERVICE_STATUS_PROCESS svc_stat_proc = {};
 			enum ndr_err_code ndr_err;
-			DATA_BLOB blob;
 
 			/* Get the status of the service.. */
 			info->ops->service_status( info->name, &svc_stat_proc.status );
@@ -680,8 +680,7 @@ WERROR _svcctl_QueryServiceStatusEx(struct pipes_struct *p,
 				return WERR_INVALID_PARAMETER;
 			}
 
-			r->out.buffer = blob.data;
-	                buffer_size = sizeof(struct SERVICE_STATUS_PROCESS);
+			buffer_size = blob.length;
 			break;
 		}
 
@@ -696,6 +695,23 @@ WERROR _svcctl_QueryServiceStatusEx(struct pipes_struct *p,
         if (buffer_size > r->in.offered ) {
                 return WERR_INSUFFICIENT_BUFFER;
 	}
+
+	/*
+	 * buffer_size >= blob.length, the padding above only grows
+	 * it. Still check blob.length directly, it bounds the memcpy.
+	 */
+	if (blob.length > r->in.offered) {
+		return WERR_INSUFFICIENT_BUFFER;
+	}
+
+	/*
+	 * r->out.buffer was allocated by the generated server code with
+	 * r->in.offered bytes, and that many bytes are marshalled
+	 * back. Copy the result in instead of replacing the pointer with
+	 * the shorter blob.
+	 */
+	memcpy(r->out.buffer, blob.data, blob.length);
+	data_blob_free(&blob);
 
 	return WERR_OK;
 }
