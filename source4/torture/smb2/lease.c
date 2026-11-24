@@ -6747,10 +6747,90 @@ done:
 	return ret;
 }
 
+/*
+ * Open a durable handle with an RWH lease and drop the connection. An open with
+ * a different lease key from a second connection would have to break that
+ * lease, so the server drops the disconnected open instead. Its lease record
+ * has to be gone on the server afterwards, which can't be verified client side,
+ * so the check has to be done on the server side.
+ */
+static bool test_lease_stale_prune(struct torture_context *tctx,
+				   struct smb2_tree *tree1,
+				   struct smb2_tree *tree2)
+{
+	TALLOC_CTX *mem_ctx = talloc_new(tctx);
+	struct smb2_create io;
+	struct smb2_lease ls;
+	struct smb2_handle h1 = {};
+	struct smb2_handle h;
+	char fname[256];
+	NTSTATUS status;
+	bool ret = true;
+	uint32_t caps;
+
+	snprintf(fname, sizeof(fname), "lease_stale_prune_%s.dat",
+		 generate_random_str(tctx, 8));
+
+	caps = smb2cli_conn_server_capabilities(
+		tree1->session->transport->conn);
+	torture_assert_goto(tctx, caps & SMB2_CAP_LEASING, ret, done,
+			    "leases are not supported");
+
+	smb2_util_unlink(tree2, fname);
+
+	smb2_lease_create_share(&io, &ls, false, fname,
+				smb2_util_share_access("RWD"),
+				LEASE1, smb2_util_lease_state("RWH"));
+	io.in.durable_open = false;
+	io.in.durable_open_v2 = true;
+	io.in.persistent_open = false;
+	io.in.create_guid = GUID_random();
+	io.in.timeout = UINT32_MAX;
+
+	status = smb2_create(tree1, mem_ctx, &io);
+	torture_assert_ntstatus_ok_goto(tctx, status, ret, done,
+					"smb2_create failed\n");
+	h1 = io.out.file.handle;
+	CHECK_LEASE(&io, "RWH", true, LEASE1, 0);
+	torture_assert_goto(tctx, io.out.durable_open_v2 == true, ret, done,
+			    "durable handle not granted\n");
+
+	/*
+	 * Drop the connection, the durable handle is disconnected.
+	 */
+	TALLOC_FREE(tree1);
+
+	/*
+	 * The second open makes the server drop the disconnected open.
+	 */
+	smb2_lease_create_share(&io, &ls, false, fname,
+				smb2_util_share_access("RWD"),
+				LEASE2, smb2_util_lease_state("RWH"));
+
+	status = smb2_create(tree2, mem_ctx, &io);
+	torture_assert_ntstatus_ok_goto(tctx, status, ret, done,
+					"second smb2_create failed\n");
+	h = io.out.file.handle;
+
+	status = smb2_util_close(tree2, h);
+	torture_assert_ntstatus_ok_goto(tctx, status, ret, done,
+					"smb2_util_close failed\n");
+
+done:
+	if ((tree1 != NULL) && !smb2_util_handle_empty(h1)) {
+		smb2_util_close(tree1, h1);
+	}
+	smb2_util_unlink(tree2, fname);
+	talloc_free(mem_ctx);
+	return ret;
+}
+
 struct torture_suite *torture_smb2_lease_init(TALLOC_CTX *ctx)
 {
 	struct torture_suite *suite =
 	    torture_suite_create(ctx, "lease");
+
+	torture_suite_add_2smb2_test(suite, "stale-prune", test_lease_stale_prune);
 
 	torture_suite_add_1smb2_test(suite, "request", test_lease_request);
 	torture_suite_add_1smb2_test(suite, "break_twice",

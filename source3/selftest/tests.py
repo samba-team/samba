@@ -1768,6 +1768,10 @@ plantestsuite("samba3.blackbox.replay_cache_records", "nt4_dc:local",
               [os.path.join(samba3srcdir, "script/tests/test_replay_cache_records.sh"),
                '$SERVER_IP', 'durable', '$USERNAME', '$PASSWORD', '$LOCK_DIR'])
 
+plantestsuite("samba3.blackbox.lease_records", "nt4_dc:local",
+              [os.path.join(samba3srcdir, "script/tests/test_lease_records.sh"),
+               '$SERVER_IP', 'durable', '$USERNAME', '$PASSWORD', '$LOCK_DIR'])
+
 plantestsuite("samba3.blackbox.net_cache_samlogon", "ad_member:local",
               [os.path.join(samba3srcdir, "script/tests/test_net_cache_samlogon.sh"),
                '$SERVER', 'tmp', '$DC_USERNAME', '$DC_PASSWORD'])
