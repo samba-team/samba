@@ -498,7 +498,6 @@ struct cleanup_disconnected_state {
 	uint32_t name_hash;
 	struct share_mode_lock *lck;
 	uint64_t open_persistent_id;
-	struct share_mode_entry e;
 };
 
 static bool cleanup_disconnected_share_mode_entry_fn(
@@ -541,7 +540,6 @@ static bool cleanup_disconnected_share_mode_entry_fn(
 	 * the indication to delete the entry.
 	 */
 	e->stale = true;
-	state->e = *e;
 
 	return true;
 }
@@ -558,7 +556,6 @@ bool share_mode_cleanup_disconnected(
 	TALLOC_CTX *frame = talloc_stackframe();
 	char *name = NULL;
 	struct file_id_buf idbuf;
-	NTSTATUS status;
 	bool ok;
 
 	state.lck = get_existing_share_mode_lock(frame, fid);
@@ -602,39 +599,6 @@ bool share_mode_cleanup_disconnected(
 			  name,
 			  open_persistent_id);
 		goto done;
-	}
-
-	if (state.e.stale && (state.e.op_type == LEASE_OPLOCK)) {
-		status = remove_lease_if_stale(state.lck,
-					       &state.e.client_guid,
-					       &state.e.lease_key);
-		if (!NT_STATUS_IS_OK(status)) {
-			struct GUID_txt_buf gbuf;
-			int dbg_level = DBGLVL_WARNING;
-
-			if ((state.e.flags & SHARE_ENTRY_FLAG_PERSISTENT_OPEN) &&
-			    NT_STATUS_EQUAL(status, NT_STATUS_NOT_FOUND))
-			{
-				dbg_level = DBGLVL_DEBUG;
-				ret = true;
-			}
-
-			DBG_PREFIX(dbg_level,
-				   ("Failed to clean up lease associated "
-				    "with file (file-id='%s', servicepath='%s', "
-				    "name='%s', open_persistent_id=%" PRIu64 ", "
-				    "client_guid=%s, "
-				    "lease_key=%"PRIx64"/%"PRIx64"): %s\n",
-				    file_id_str_buf(fid, &idbuf),
-				    share_mode_servicepath(state.lck),
-				    name,
-				    open_persistent_id,
-				    GUID_buf_string(&state.e.client_guid, &gbuf),
-				    state.e.lease_key.data[0],
-				    state.e.lease_key.data[1],
-				    nt_errstr(status)));
-			goto done;
-		}
 	}
 
 	ret = true;

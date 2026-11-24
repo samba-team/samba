@@ -2232,7 +2232,9 @@ static bool share_mode_for_one_entry(
 	size_t *i,
 	uint8_t *data,
 	size_t *num_share_modes,
-	bool *writeback)
+	bool *writeback,
+	struct share_mode_entry **pruned,
+	size_t *num_pruned)
 {
 	DATA_BLOB blob = {
 		.data = data + (*i) * SHARE_MODE_ENTRY_SIZE,
@@ -2285,6 +2287,24 @@ static bool share_mode_for_one_entry(
 		if (e.flags & SHARE_ENTRY_FLAG_PERSISTENT_OPEN) {
 			SMB_ASSERT(d->num_persistent > 0);
 			d->num_persistent--;
+		}
+		if (e.op_type == LEASE_OPLOCK) {
+			/*
+			 * Remember it, its lease has to go once the entries
+			 * have been written back.
+			 */
+			struct share_mode_entry *tmp = talloc_realloc(
+				talloc_tos(),
+				*pruned,
+				struct share_mode_entry,
+				*num_pruned + 1);
+			if (tmp == NULL) {
+				DBG_ERR("talloc_realloc failed\n");
+			} else {
+				tmp[*num_pruned] = e;
+				*pruned = tmp;
+				*num_pruned += 1;
+			}
 		}
 		*writeback = true;
 		return stop;
@@ -2342,6 +2362,8 @@ bool share_mode_forall_entries(
 	uint8_t *share_entries = NULL;
 	size_t num_share_entries;
 	bool writeback = false;
+	struct share_mode_entry *pruned = NULL;
+	size_t num_pruned = 0;
 	NTSTATUS status;
 	bool stop = false;
 	size_t i;
@@ -2377,7 +2399,9 @@ bool share_mode_forall_entries(
 			&i,
 			share_entries,
 			&num_share_entries,
-			&writeback);
+			&writeback,
+			&pruned,
+			&num_pruned);
 		if (stop) {
 			break;
 		}
@@ -2406,10 +2430,18 @@ bool share_mode_forall_entries(
 	status = share_mode_data_ltdb_store(d, key, ltdb, NULL, 0);
 	TALLOC_FREE(ltdb);
 	if (!NT_STATUS_IS_OK(status)) {
+		TALLOC_FREE(pruned);
 		DBG_ERR("share_mode_data_ltdb_store failed: %s\n",
 			nt_errstr(status));
 		return false;
 	}
+
+	for (i = 0; i < num_pruned; i++) {
+		remove_lease_if_stale(lck,
+				      &pruned[i].client_guid,
+				      &pruned[i].lease_key);
+	}
+	TALLOC_FREE(pruned);
 
 	return true;
 }
