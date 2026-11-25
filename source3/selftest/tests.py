@@ -2114,7 +2114,8 @@ if have_cluster_support:
         "ctdbd-conn1",
         "local-dbwrap-ctdb1",
         "LOCAL-DBWRAP-PER-REC-PERSISTENCY",
-        "LOCAL-CLUSTER-LEVEL-DB"
+        "LOCAL-CLUSTER-LEVEL-DB",
+        "LOCAL-DBWRAP-CTDB-LMASTER-LOCAL",
     ]
 
     for t in CLUSTERED_LOCAL_TESTS:

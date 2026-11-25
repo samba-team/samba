@@ -171,6 +171,7 @@ bool run_smbxsrv_global_id(int dummy);
 bool run_dbwrap_per_rec_persistency(int dummy);
 bool run_idmap_tdb_common_test(int dummy);
 bool run_local_dbwrap_ctdb1(int dummy);
+bool run_local_dbwrap_ctdb_lmaster_local(int dummy);
 bool run_cluster_level_db(int dummy);
 bool run_qpathinfo_bufsize(int dummy);
 bool run_bench_pthreadpool(int dummy);

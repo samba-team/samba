@@ -16472,6 +16472,10 @@ static struct {
 		.name  = "LOCAL-CLUSTER-LEVEL-DB",
 		.fn    = run_cluster_level_db,
 	},
+	{
+		.name  = "LOCAL-DBWRAP-CTDB-LMASTER-LOCAL",
+		.fn    = run_local_dbwrap_ctdb_lmaster_local,
+	},
 #endif
 	{
 		.name  = "readdir-timestamp",
