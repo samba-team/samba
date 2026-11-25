@@ -48,6 +48,11 @@ int ctdbd_nodes_foreach(struct ctdbd_connection *conn,
 				  void *private_data),
 			void *private_data);
 
+int ctdbd_vnnmap(struct ctdbd_connection *conn,
+		 TALLOC_CTX *mem_ctx,
+		 uint32_t *generation,
+		 uint32_t *size,
+		 uint32_t **map);
 int ctdbd_generation(struct ctdbd_connection *conn, uint32_t *generation);
 const struct cluster_level_active *ctdbd_conn_get_cluster_level(
 					struct ctdbd_connection *conn);
@@ -75,6 +80,16 @@ int ctdbd_db_attach(struct ctdbd_connection *conn, const char *name,
 		    uint32_t *db_id, bool persistent);
 
 int ctdbd_migrate(struct ctdbd_connection *conn, uint32_t db_id, TDB_DATA key);
+
+/*
+ * Like ctdbd_migrate(), but never involve another node: fail with ENXIO
+ * unless this node is the dmaster of the record without read-only copies
+ * elsewhere, or the record does not exist yet and this node is the
+ * lmaster of the key
+ */
+int ctdbd_become_dmaster_local(struct ctdbd_connection *conn,
+			       uint32_t db_id,
+			       TDB_DATA key);
 
 struct ctdb_ltdb_header;
 int ctdbd_parse(struct ctdbd_connection *conn,

@@ -434,11 +434,17 @@ int ctdbd_nodes_foreach(struct ctdbd_connection *conn,
 	return 0;
 }
 
-int ctdbd_generation(struct ctdbd_connection *conn, uint32_t *generation)
+int ctdbd_vnnmap(struct ctdbd_connection *conn,
+		 TALLOC_CTX *mem_ctx,
+		 uint32_t *generation,
+		 uint32_t *size,
+		 uint32_t **map)
 {
-	struct ctdb_vnn_map *vnnmap = NULL;
+	struct ctdb_vnn_map_wire *wire = NULL;
+	uint32_t *result = NULL;
 	int32_t cstatus = -1;
-	TDB_DATA outdata = {0};
+	TDB_DATA outdata = {};
+	size_t max_entries;
 	int ret;
 
 	ret = ctdbd_control_local(conn, CTDB_CONTROL_GETVNNMAP, 0, 0,
@@ -447,14 +453,60 @@ int ctdbd_generation(struct ctdbd_connection *conn, uint32_t *generation)
 		DBG_ERR("ctdbd_control failed: %s\n", strerror(ret));
 		return ret;
 	}
-	if ((cstatus != 0) || (outdata.dptr == NULL)) {
+	if ((cstatus != 0) || (outdata.dptr == NULL) ||
+	    (outdata.dsize < offsetof(struct ctdb_vnn_map_wire, map)))
+	{
 		DBG_ERR("Received invalid ctdb data\n");
+		TALLOC_FREE(outdata.dptr);
 		return EINVAL;
 	}
 
-	vnnmap = (struct ctdb_vnn_map *)outdata.dptr;
-	*generation = vnnmap->generation;
-	TALLOC_FREE(vnnmap);
+	wire = (struct ctdb_vnn_map_wire *)outdata.dptr;
+
+	/*
+	 * With this check size * 4 is at most dsize, so the
+	 * talloc_memdup() size below can't overflow
+	 */
+	max_entries = (outdata.dsize -
+		       offsetof(struct ctdb_vnn_map_wire, map)) /
+		      sizeof(uint32_t);
+	if (wire->size > max_entries) {
+		DBG_ERR("vnnmap with %" PRIu32 " entries in %zu bytes\n",
+			wire->size,
+			outdata.dsize);
+		TALLOC_FREE(outdata.dptr);
+		return EINVAL;
+	}
+
+	if (map != NULL) {
+		result = talloc_memdup(mem_ctx,
+				       wire->map,
+				       (size_t)wire->size * sizeof(uint32_t));
+		if ((result == NULL) && (wire->size != 0)) {
+			TALLOC_FREE(outdata.dptr);
+			return ENOMEM;
+		}
+		*map = result;
+	}
+	if (size != NULL) {
+		*size = wire->size;
+	}
+	if (generation != NULL) {
+		*generation = wire->generation;
+	}
+
+	TALLOC_FREE(outdata.dptr);
+	return 0;
+}
+
+int ctdbd_generation(struct ctdbd_connection *conn, uint32_t *generation)
+{
+	int ret;
+
+	ret = ctdbd_vnnmap(conn, NULL, generation, NULL, NULL);
+	if (ret != 0) {
+		return ret;
+	}
 
 	DBG_DEBUG("Cluster generation is [0x%" PRIx32 "]\n", *generation);
 
@@ -1142,7 +1194,10 @@ int ctdbd_db_attach(struct ctdbd_connection *conn,
 /*
  * force the migration of a record to this node
  */
-int ctdbd_migrate(struct ctdbd_connection *conn, uint32_t db_id, TDB_DATA key)
+static int ctdbd_migrate_flags(struct ctdbd_connection *conn,
+			       uint32_t db_id,
+			       TDB_DATA key,
+			       uint32_t flags)
 {
 	struct ctdb_req_call_old req;
 	struct ctdb_req_header *hdr = NULL;
@@ -1168,7 +1223,7 @@ int ctdbd_migrate(struct ctdbd_connection *conn, uint32_t db_id, TDB_DATA key)
 	req.hdr.ctdb_version = CTDB_PROTOCOL;
 	req.hdr.operation    = CTDB_REQ_CALL;
 	req.hdr.reqid        = ctdbd_next_reqid(conn);
-	req.flags            = CTDB_IMMEDIATE_MIGRATION;
+	req.flags            = CTDB_IMMEDIATE_MIGRATION | flags;
 	req.callid           = CTDB_NULL_FUNC;
 	req.db_id            = db_id;
 	req.keylen           = key.dsize;
@@ -1203,10 +1258,37 @@ int ctdbd_migrate(struct ctdbd_connection *conn, uint32_t db_id, TDB_DATA key)
 		goto fail;
 	}
 
+	if (flags & CTDB_CALL_FLAG_LOCAL_ONLY) {
+		struct ctdb_reply_call_old *reply = NULL;
+
+		if (hdr->length < offsetof(struct ctdb_reply_call_old, data)) {
+			DBG_ERR("short reply\n");
+			ret = EIO;
+			goto fail;
+		}
+		reply = (struct ctdb_reply_call_old *)hdr;
+		ret = reply->status;
+	}
+
  fail:
 
 	TALLOC_FREE(hdr);
 	return ret;
+}
+
+int ctdbd_migrate(struct ctdbd_connection *conn, uint32_t db_id, TDB_DATA key)
+{
+	return ctdbd_migrate_flags(conn, db_id, key, 0);
+}
+
+int ctdbd_become_dmaster_local(struct ctdbd_connection *conn,
+			       uint32_t db_id,
+			       TDB_DATA key)
+{
+	return ctdbd_migrate_flags(conn,
+				   db_id,
+				   key,
+				   CTDB_CALL_FLAG_LOCAL_ONLY);
 }
 
 /*
