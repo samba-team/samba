@@ -648,6 +648,32 @@ NTSTATUS dbwrap_do_locked(struct db_context *db, TDB_DATA key,
 	return NT_STATUS_OK;
 }
 
+NTSTATUS dbwrap_do_locked_local(struct db_context *db,
+				TDB_DATA key,
+				void (*fn)(struct db_record *rec,
+					   TDB_DATA value,
+					   void *private_data),
+				void *private_data)
+{
+	NTSTATUS status;
+
+	if (db->do_locked_local == NULL) {
+		return dbwrap_do_locked(db, key, fn, private_data);
+	}
+
+	if (db->lock_order != DBWRAP_LOCK_ORDER_NONE) {
+		dbwrap_lock_order_lock(db->name, db->lock_order);
+	}
+
+	status = db->do_locked_local(db, key, fn, private_data);
+
+	if (db->lock_order != DBWRAP_LOCK_ORDER_NONE) {
+		dbwrap_lock_order_unlock(db->name, db->lock_order);
+	}
+
+	return status;
+}
+
 int dbwrap_wipe(struct db_context *db, struct dbwrap_wipe_flags flags)
 {
 	if (db->wipe == NULL) {

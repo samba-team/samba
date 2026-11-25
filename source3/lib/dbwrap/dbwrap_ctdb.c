@@ -1074,11 +1074,17 @@ static bool db_ctdb_can_use_local_copy(TDB_DATA ctdb_data,
 				       uint32_t my_vnn,
 				       bool *persistent_in_progress);
 
+/*
+ * Returns 0 on success, ENXIO if local_only is set and ctdbd would have
+ * to involve another node, -1 on other errors.
+ */
 static int db_ctdb_migrate_locked(struct db_ctdb_rec *crec,
 				  TDB_DATA key,
+				  bool local_only,
 				  TDB_DATA *_data)
 {
 	struct db_ctdb_ctx *ctx = crec->ctdb_ctx;
+	struct ctdbd_connection *conn = NULL;
 	struct timeval migrate_start;
 	struct timeval chainlock_start;
 	struct timeval ctdb_start_time;
@@ -1153,10 +1159,19 @@ again:
 
 		SAFE_FREE(data.dptr);
 
-		ret = ctdbd_migrate(messaging_ctdb_connection(),
-				    ctx->db_id,
-				    key);
+		conn = messaging_ctdb_connection();
+		if (local_only) {
+			ret = ctdbd_become_dmaster_local(conn,
+							 ctx->db_id,
+							 key);
+		} else {
+			ret = ctdbd_migrate(conn, ctx->db_id, key);
+		}
 		ctdb_time += timeval_elapsed(&ctdb_start_time);
+		if (local_only && (ret == ENXIO)) {
+			DBG_DEBUG("Record needs another node\n");
+			return ENXIO;
+		}
 		if (ret != 0) {
 			DBG_ERR("ctdbd_migrate failed: %s\n", strerror(ret));
 			return -1;
@@ -1466,7 +1481,7 @@ static NTSTATUS db_ctdb_storev(struct db_record *rec,
 	 * we've dropped the chainlock above and the record could have been
 	 * migrated away.
 	 */
-	ret = db_ctdb_migrate_locked(crec, rec->key, &data);
+	ret = db_ctdb_migrate_locked(crec, rec->key, false, &data);
 	if (ret != 0) {
 		DBG_ERR("db_ctdb_migrate failed\n");
 		return NT_STATUS_INTERNAL_ERROR;
@@ -1720,9 +1735,11 @@ static bool db_ctdb_can_use_local_copy(TDB_DATA ctdb_data,
 		persistent_in_progress);
 }
 
-static struct db_record *fetch_locked_internal(struct db_ctdb_ctx *ctx,
-					       TALLOC_CTX *mem_ctx,
-					       TDB_DATA key)
+static struct db_record *fetch_locked_internal_flags(struct db_ctdb_ctx *ctx,
+						     TALLOC_CTX *mem_ctx,
+						     TDB_DATA key,
+						     bool local_only,
+						     int *perr)
 {
 	struct db_record *result;
 	struct db_ctdb_rec *crec;
@@ -1750,7 +1767,12 @@ static struct db_record *fetch_locked_internal(struct db_ctdb_ctx *ctx,
 	/*
 	 * Do a blocking lock on the record
 	 */
-	ret = db_ctdb_migrate_locked(crec, key, &ctdb_data);
+	ret = db_ctdb_migrate_locked(crec, key, local_only, &ctdb_data);
+	if (ret == ENXIO) {
+		*perr = ENXIO;
+		TALLOC_FREE(result);
+		return NULL;
+	}
 	if (ret != 0) {
 		DBG_ERR("db_ctdb_migrate_locked failed\n");
 		TALLOC_FREE(result);
@@ -1792,6 +1814,168 @@ static struct db_record *fetch_locked_internal(struct db_ctdb_ctx *ctx,
 	SAFE_FREE(ctdb_data.dptr);
 
 	return result;
+}
+
+static struct db_record *fetch_locked_internal(struct db_ctdb_ctx *ctx,
+					       TALLOC_CTX *mem_ctx,
+					       TDB_DATA key)
+{
+	int err = 0;
+
+	return fetch_locked_internal_flags(ctx, mem_ctx, key, false, &err);
+}
+
+/*
+ * The vnnmap as last fetched from ctdbd, to tell which keys of a
+ * volatile database have this node as their lmaster without asking
+ * ctdbd. It's only a hint: ctdbd rejects calls with
+ * CTDB_CALL_FLAG_LOCAL_ONLY for keys with another lmaster, then the map
+ * is fetched again.
+ *
+ * Opening a volatile database fetches the map, so the children of the
+ * smbd parent inherit it.
+ */
+static struct {
+	uint32_t *map;
+	uint32_t size;
+	uint32_t my_vnn;
+	bool in_map;
+	bool valid;
+	bool tried;
+	struct timespec fetched;
+} db_ctdb_vnnmap;
+
+static void db_ctdb_vnnmap_fetch(struct ctdbd_connection *conn)
+{
+	uint32_t *map = NULL;
+	uint32_t size = 0;
+	uint32_t my_vnn = ctdbd_vnn(conn);
+	bool in_map = false;
+	uint32_t i;
+	int ret;
+
+	TALLOC_FREE(db_ctdb_vnnmap.map);
+	db_ctdb_vnnmap.valid = false;
+	db_ctdb_vnnmap.tried = true;
+	clock_gettime_mono(&db_ctdb_vnnmap.fetched);
+
+	ret = ctdbd_vnnmap(conn, NULL, NULL, &size, &map);
+	if (ret != 0) {
+		DBG_WARNING("ctdbd_vnnmap failed: %s\n", strerror(ret));
+		return;
+	}
+
+	for (i = 0; i < size; i++) {
+		if (map[i] == my_vnn) {
+			in_map = true;
+			break;
+		}
+	}
+
+	db_ctdb_vnnmap.map = map;
+	db_ctdb_vnnmap.size = size;
+	db_ctdb_vnnmap.my_vnn = my_vnn;
+	db_ctdb_vnnmap.in_map = in_map;
+	db_ctdb_vnnmap.valid = true;
+}
+
+enum db_ctdb_key_location {
+	DB_CTDB_KEY_LOCAL,
+	DB_CTDB_KEY_REMOTE,
+
+	/*
+	 * This node can't be the lmaster of any key right now
+	 */
+	DB_CTDB_KEY_UNKNOWN,
+};
+
+static enum db_ctdb_key_location db_ctdb_key_location(TDB_DATA key)
+{
+	uint32_t idx;
+
+	if (!db_ctdb_vnnmap.valid || !db_ctdb_vnnmap.in_map) {
+		struct timespec now = {};
+
+		clock_gettime_mono(&now);
+
+		/*
+		 * Look again from time to time if fetching the map
+		 * failed or this node was not in it, it might have
+		 * become active again. Don't ask ctdbd for every key.
+		 */
+		if (!db_ctdb_vnnmap.tried ||
+		    (timespec_elapsed2(&db_ctdb_vnnmap.fetched, &now) > 10.0))
+		{
+			db_ctdb_vnnmap_fetch(messaging_ctdb_connection());
+		}
+	}
+	if (!db_ctdb_vnnmap.valid || !db_ctdb_vnnmap.in_map) {
+		return DB_CTDB_KEY_UNKNOWN;
+	}
+
+	/*
+	 * Copy of ctdb_lmaster(), which is internal to ctdb: an
+	 * abstraction violation. It's safe, ctdbd refuses a wrong guess
+	 * with CTDB_CALL_FLAG_LOCAL_ONLY. size is not 0 because we are
+	 * in the map.
+	 */
+	idx = tdb_jenkins_hash(&key) % db_ctdb_vnnmap.size;
+
+	if (db_ctdb_vnnmap.map[idx] == db_ctdb_vnnmap.my_vnn) {
+		return DB_CTDB_KEY_LOCAL;
+	}
+	return DB_CTDB_KEY_REMOTE;
+}
+
+static NTSTATUS db_ctdb_do_locked_local(struct db_context *db,
+					TDB_DATA key,
+					void (*fn)(struct db_record *rec,
+						   TDB_DATA value,
+						   void *private_data),
+					void *private_data)
+{
+	struct db_ctdb_ctx *ctx = talloc_get_type_abort(db->private_data,
+							struct db_ctdb_ctx);
+	enum db_ctdb_key_location location;
+	struct db_record *rec = NULL;
+	bool local_only;
+	int err = 0;
+
+	location = db_ctdb_key_location(key);
+	if (location == DB_CTDB_KEY_REMOTE) {
+		return NT_STATUS_CLUSTER_INVALID_NODE;
+	}
+
+	/*
+	 * Without a usable map there are no local keys, fall back to
+	 * a normal dbwrap_do_locked()
+	 */
+	local_only = (location == DB_CTDB_KEY_LOCAL);
+
+	rec = fetch_locked_internal_flags(ctx, ctx, key, local_only, &err);
+	if ((rec == NULL) && (err == ENXIO)) {
+		/*
+		 * The record lives on another node, or our map is
+		 * outdated
+		 */
+		db_ctdb_vnnmap_fetch(messaging_ctdb_connection());
+		return NT_STATUS_CLUSTER_INVALID_NODE;
+	}
+	if (rec == NULL) {
+		return NT_STATUS_INTERNAL_DB_ERROR;
+	}
+
+	/*
+	 * Invalidate rec->value, nobody shall assume it's set from
+	 * within dbwrap_do_locked_local().
+	 */
+	rec->value_valid = false;
+
+	fn(rec, rec->value, private_data);
+
+	TALLOC_FREE(rec);
+
+	return NT_STATUS_OK;
 }
 
 static struct db_record *db_ctdb_fetch_locked(struct db_context *db,
@@ -3263,6 +3447,18 @@ struct db_context *db_open_ctdb_ex(TALLOC_CTX *mem_ctx,
 
 	result->private_data = (void *)db_ctdb;
 	result->fetch_locked = db_ctdb_fetch_locked;
+	if (!result->persistent) {
+		result->do_locked_local = db_ctdb_do_locked_local;
+
+		/*
+		 * Fetch the map now, the smbd parent opens
+		 * smbXsrv_open_global.tdb, so its children don't each
+		 * have to ask ctdbd with their first open.
+		 */
+		if (!db_ctdb_vnnmap.tried) {
+			db_ctdb_vnnmap_fetch(ctdb_conn);
+		}
+	}
 	result->parse_record = db_ctdb_parse_record;
 	result->parse_record_send = db_ctdb_parse_record_send;
 	result->parse_record_recv = db_ctdb_parse_record_recv;

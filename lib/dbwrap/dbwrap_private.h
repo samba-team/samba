@@ -76,6 +76,12 @@ struct db_context {
 					 TDB_DATA value,
 					 void *private_data),
 			      void *private_data);
+	NTSTATUS (*do_locked_local)(struct db_context *db,
+				    TDB_DATA key,
+				    void (*fn)(struct db_record *rec,
+					       TDB_DATA value,
+					       void *private_data),
+				    void *private_data);
 	int (*exists)(struct db_context *db,TDB_DATA key);
 	int (*wipe)(struct db_context *db, struct dbwrap_wipe_flags flags);
 	int (*check)(struct db_context *db);

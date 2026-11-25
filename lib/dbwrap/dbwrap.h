@@ -114,6 +114,23 @@ NTSTATUS dbwrap_do_locked(struct db_context *db, TDB_DATA key,
 				     void *private_data),
 			  void *private_data);
 
+/*
+ * Like dbwrap_do_locked(), but only if no other node of a cluster has to
+ * be asked for the record. Returns NT_STATUS_CLUSTER_INVALID_NODE if the
+ * key's lmaster is another node, or if the record lives on another node.
+ * Meant for callers creating records under keys of their own choice, they
+ * try another key then.
+ *
+ * Without a cluster, or if this node can't hold any key right now, this
+ * is the same as dbwrap_do_locked().
+ */
+NTSTATUS dbwrap_do_locked_local(struct db_context *db,
+				TDB_DATA key,
+				void (*fn)(struct db_record *rec,
+					   TDB_DATA value,
+					   void *private_data),
+				void *private_data);
+
 NTSTATUS dbwrap_delete(struct db_context *db, TDB_DATA key);
 NTSTATUS dbwrap_store(struct db_context *db, TDB_DATA key,
 		      TDB_DATA data, int flags);
