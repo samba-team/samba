@@ -157,16 +157,19 @@ static int db_ctdb_ltdb_parser(TDB_DATA key, TDB_DATA data,
 {
 	struct db_ctdb_ltdb_parse_state *state =
 		(struct db_ctdb_ltdb_parse_state *)private_data;
+	struct ctdb_ltdb_header header = {};
+	int ret;
 
-	if (data.dsize < sizeof(struct ctdb_ltdb_header)) {
+	/*
+	 * data.dptr points into the tdb mmap behind the key, the header
+	 * is not necessarily aligned. ctdb_ltdb_header_extract() copies it.
+	 */
+	ret = ctdb_ltdb_header_extract(&data, &header);
+	if (ret != 0) {
 		return -1;
 	}
 
-	state->parser(
-		key, (struct ctdb_ltdb_header *)data.dptr,
-		make_tdb_data(data.dptr + sizeof(struct ctdb_ltdb_header),
-			      data.dsize - sizeof(struct ctdb_ltdb_header)),
-		state->private_data);
+	state->parser(key, &header, data, state->private_data);
 	return 0;
 }
 
