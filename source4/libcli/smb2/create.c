@@ -336,6 +336,12 @@ NTSTATUS smb2_create_recv(struct smb2_request *req, TALLOC_CTX *mem_ctx, struct 
 	}
 
 	status = smb2_create_blob_parse(mem_ctx, blob, &io->out.blobs);
+	if (NT_STATUS_EQUAL(status, NT_STATUS_INVALID_PARAMETER)) {
+		/*
+		 * Malformed create contexts from the server
+		 */
+		status = NT_STATUS_INVALID_NETWORK_RESPONSE;
+	}
 	if (!NT_STATUS_IS_OK(status)) {
 		smb2_request_destroy(req);
 		return status;

@@ -474,6 +474,12 @@ static void smb2cli_create_done(struct tevent_req *subreq)
 		status = smb2_create_blob_parse(
 			state, data_blob_const(iov[2].iov_base, length),
 			&state->blobs);
+		if (NT_STATUS_EQUAL(status, NT_STATUS_INVALID_PARAMETER)) {
+			/*
+			 * Malformed create contexts from the server
+			 */
+			status = NT_STATUS_INVALID_NETWORK_RESPONSE;
+		}
 		if (tevent_req_nterror(req, status)) {
 			return;
 		}
