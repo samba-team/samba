@@ -1599,7 +1599,9 @@ static void smbd_smb2_cc_before_exec_dhc2q(struct tevent_req *req)
 		SMB_ASSERT(state->op == NULL);
 		state->purge_replay_cache = true;
 		state->replay_operation = false;
-	} else if (NT_STATUS_EQUAL(status, NT_STATUS_FILE_NOT_AVAILABLE)) {
+	} else if (NT_STATUS_EQUAL(status, NT_STATUS_FILE_NOT_AVAILABLE) ||
+		   NT_STATUS_EQUAL(status, NT_STATUS_DUPLICATE_OBJECTID))
+	{
 		tevent_req_nterror(req, status);
 		return;
 	} else if (NT_STATUS_EQUAL(status, NT_STATUS_HANDLE_NO_LONGER_VALID)) {
@@ -1607,14 +1609,6 @@ static void smbd_smb2_cc_before_exec_dhc2q(struct tevent_req *req)
 	} else if (tevent_req_nterror(req, status)) {
 		DBG_WARNING("smb2srv_open_lookup_replay_cache "
 			    "failed: %s\n", nt_errstr(status));
-		return;
-	} else if (!state->replay_operation) {
-		/*
-		 * If a create without replay operation flag
-		 * is sent but with a create_guid that is
-		 * currently in the replay cache -- fail.
-		 */
-		(void)tevent_req_nterror(req, NT_STATUS_DUPLICATE_OBJECTID);
 		return;
 	}
 
