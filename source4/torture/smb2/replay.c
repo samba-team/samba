@@ -5550,6 +5550,98 @@ done:
 }
 
 /*
+ * Reusing the create GUID of a disconnected durable open without the replay
+ * flag must fail with NT_STATUS_DUPLICATE_OBJECTID, [MS-SMB2] 3.3.5.9.10.
+ * The open is in another smbd process, the one of the first connection.
+ */
+static bool test_create_guid_reuse_disconnected(struct torture_context *tctx,
+						struct smb2_tree *tree)
+{
+	struct smb2_transport *transport = tree->session->transport;
+	struct smbcli_options options = transport->options;
+	struct smb2_create io1;
+	struct smb2_lease ls1;
+	struct smb2_handle h1 = {};
+	uint32_t caps;
+	uint64_t lease1 = random();
+	struct GUID create_guid1 = GUID_random();
+	char *fname = NULL;
+	NTSTATUS status;
+	bool ret = true;
+
+	if (smbXcli_conn_protocol(transport->conn) < PROTOCOL_SMB3_00) {
+		torture_skip(tctx,
+			     "SMB 3.X Dialect family required for "
+			     "replay tests\n");
+	}
+
+	caps = smb2cli_conn_server_capabilities(transport->conn);
+	if (!(caps & SMB2_CAP_LEASING)) {
+		torture_skip(tctx, "leases are not supported");
+	}
+
+	fname = talloc_asprintf(tctx,
+				"create_guid_reuse_disconnected-%ld.dat",
+				random());
+	torture_assert_not_null_goto(
+		tctx, fname, ret, done, "talloc_asprintf failed\n");
+
+	smb2_lease_v2_create_share(&io1,
+				   &ls1,
+				   false,
+				   fname,
+				   smb2_util_share_access("RWD"),
+				   lease1,
+				   NULL,
+				   smb2_util_lease_state("RWH"),
+				   1);
+	io1.in.durable_open_v2 = true;
+	io1.in.create_guid = create_guid1;
+
+	status = smb2_create(tree, tree, &io1);
+	torture_assert_ntstatus_ok_goto(
+		tctx, status, ret, done, "smb2_create failed\n");
+	torture_assert_goto(tctx,
+			    io1.out.durable_open_v2 == true,
+			    ret,
+			    done,
+			    "Durable open not granted\n");
+
+	/*
+	 * Leave the open disconnected
+	 */
+	TALLOC_FREE(tree);
+	sleep(1);
+
+	ret = torture_smb2_connection_ext(tctx, 0, &options, &tree);
+	torture_assert_goto(
+		tctx, ret, ret, done, "torture_smb2_connection_ext failed\n");
+
+	status = smb2_create(tree, tree, &io1);
+	if (NT_STATUS_IS_OK(status)) {
+		h1 = io1.out.file.handle;
+	}
+	torture_assert_ntstatus_equal_goto(tctx,
+					   status,
+					   NT_STATUS_DUPLICATE_OBJECTID,
+					   ret,
+					   done,
+					   "create GUID reuse not detected\n");
+
+done:
+	if (tree != NULL) {
+		if (!smb2_util_handle_empty(h1)) {
+			smb2_util_close(tree, h1);
+		}
+		if (fname != NULL) {
+			smb2_util_unlink(tree, fname);
+		}
+	}
+	TALLOC_FREE(tree);
+	return ret;
+}
+
+/*
  * This verifies a replay on a new connection with a new session fails with
  * NT_STATUS_DUPLICATE_OBJECTID. The key point being both connections using
  * the same client_guid and hence being handled by a single smbd.
@@ -5963,6 +6055,7 @@ struct torture_suite *torture_smb2_replay_init(TALLOC_CTX *ctx)
 	torture_suite_add_1smb2_test(suite, "durable-reconnect-replay2", test_durable_reconnect_replay2);
 	torture_suite_add_1smb2_test(suite, "durable-reconnect-replay3", test_durable_reconnect_replay3);
 	torture_suite_add_1smb2_test(suite, "replay-twice-durable", test_replay_twice_durable);
+	torture_suite_add_1smb2_test(suite, "create-guid-reuse-disconnected", test_create_guid_reuse_disconnected);
 
 	suite->description = talloc_strdup(suite, "SMB2 REPLAY tests");
 
