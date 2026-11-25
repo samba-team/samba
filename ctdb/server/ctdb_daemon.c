@@ -519,6 +519,36 @@ static void daemon_call_from_client_callback(struct ctdb_call_state *state)
 	talloc_free(dstate);
 }
 
+/*
+ * Reply to a client call that was not executed
+ */
+static void daemon_reply_call_status(struct ctdb_client *client,
+				     uint32_t reqid,
+				     int32_t status)
+{
+	struct ctdb_reply_call_old *r = NULL;
+	int ret;
+
+	r = ctdbd_allocate_pkt(client->ctdb,
+			       client,
+			       CTDB_REPLY_CALL,
+			       offsetof(struct ctdb_reply_call_old, data),
+			       struct ctdb_reply_call_old);
+	if (r == NULL) {
+		DBG_ERR("Failed to allocate reply_call\n");
+		return;
+	}
+	r->hdr.reqid = reqid;
+	r->status = status;
+	r->datalen = 0;
+
+	ret = daemon_queue_send(client, &r->hdr);
+	if (ret != 0) {
+		DBG_ERR("Failed to queue packet from daemon to client\n");
+	}
+	talloc_free(r);
+}
+
 struct ctdb_daemon_packet_wrap {
 	struct ctdb_context *ctdb;
 	uint32_t client_id;
@@ -797,7 +827,6 @@ static void daemon_request_call_from_client(struct ctdb_client *client,
 		return;
 	}
 
-
 	/* check if this fetch request is a duplicate for a
 	   request we already have in flight. If so defer it until
 	   the first request completes.
@@ -845,6 +874,31 @@ static void daemon_request_call_from_client(struct ctdb_client *client,
 		}
 		CTDB_DECREMENT_STAT(ctdb, pending_calls);
 		return;
+	}
+
+	/*
+	 * Leave the flag in c, a deferred call comes back here. It
+	 * is only meant for this node, call->flags below never passes
+	 * it on.
+	 */
+	if (c->flags & CTDB_CALL_FLAG_LOCAL_ONLY) {
+		uint32_t ro_flags = CTDB_REC_RO_HAVE_DELEGATIONS |
+				    CTDB_REC_RO_HAVE_READONLY;
+
+		if ((header.dmaster != ctdb->pnn) ||
+		    ((header.flags & ro_flags) != 0))
+		{
+			ret = ctdb_ltdb_unlock(ctdb_db, key);
+			if (ret != 0) {
+				DBG_ERR("ctdb_ltdb_unlock() failed with "
+					"error %d\n",
+					ret);
+			}
+			talloc_free(data.dptr);
+			CTDB_DECREMENT_STAT(ctdb, pending_calls);
+			daemon_reply_call_status(client, c->hdr.reqid, ENXIO);
+			return;
+		}
 	}
 
 	if ((header.dmaster == ctdb->pnn)
@@ -903,7 +957,7 @@ static void daemon_request_call_from_client(struct ctdb_client *client,
 	call->key = key;
 	call->call_data.dptr = c->data + c->keylen;
 	call->call_data.dsize = c->calldatalen;
-	call->flags = c->flags;
+	call->flags = c->flags & ~CTDB_CALL_FLAG_LOCAL_ONLY;
 
 	if (c->flags & CTDB_WANT_READONLY) {
 		/* client wants readonly record, so translate this into a

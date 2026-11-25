@@ -115,6 +115,15 @@ struct ctdb_call {
 #define CTDB_IMMEDIATE_MIGRATION		0x00000001
 #define CTDB_CALL_FLAG_VACUUM_MIGRATION		0x00000002
 #define CTDB_WANT_READONLY			0x00000004
+
+/*
+ * Only for calls from a local client: fail with status ENXIO if the call
+ * would involve another node, because this node is not the dmaster of
+ * the record or other nodes hold read-only copies of it. A record that
+ * does not exist yet has its lmaster as dmaster. Never sent to another
+ * node.
+ */
+#define CTDB_CALL_FLAG_LOCAL_ONLY		0x00000008
 	uint32_t flags;
 };
 
