@@ -145,8 +145,10 @@ static NTSTATUS tdb_error_to_ntstatus(struct tdb_context *tdb)
 }
 
 struct db_ctdb_ltdb_parse_state {
-	void (*parser)(TDB_DATA key, struct ctdb_ltdb_header *header,
-		       TDB_DATA data, void *private_data);
+	void (*parser)(TDB_DATA key,
+		       const struct ctdb_ltdb_header *header,
+		       TDB_DATA data,
+		       void *private_data);
 	void *private_data;
 };
 
@@ -169,9 +171,12 @@ static int db_ctdb_ltdb_parser(TDB_DATA key, TDB_DATA data,
 }
 
 static NTSTATUS db_ctdb_ltdb_parse(
-	struct db_ctdb_ctx *db, TDB_DATA key,
-	void (*parser)(TDB_DATA key, struct ctdb_ltdb_header *header,
-		       TDB_DATA data, void *private_data),
+	struct db_ctdb_ctx *db,
+	TDB_DATA key,
+	void (*parser)(TDB_DATA key,
+		       const struct ctdb_ltdb_header *header,
+		       TDB_DATA data,
+		       void *private_data),
 	void *private_data)
 {
 	struct db_ctdb_ltdb_parse_state state;
@@ -194,14 +199,15 @@ static NTSTATUS db_ctdb_ltdb_parse(
  */
 static NTSTATUS db_ctdb_ltdb_store(struct db_ctdb_ctx *db,
 				   TDB_DATA key,
-				   struct ctdb_ltdb_header *header,
-				   const TDB_DATA *dbufs, int num_dbufs)
+				   const struct ctdb_ltdb_header *header,
+				   const TDB_DATA *dbufs,
+				   int num_dbufs)
 {
 	TDB_DATA recs[num_dbufs+1];
 	int ret;
 
-	recs[0] = (TDB_DATA) { .dptr = (uint8_t *)header,
-			       .dsize = sizeof(struct ctdb_ltdb_header) };
+	recs[0] = (TDB_DATA){.dptr = discard_const_p(uint8_t, header),
+			     .dsize = sizeof(struct ctdb_ltdb_header)};
 	memcpy(&recs[1], dbufs, sizeof(TDB_DATA) * num_dbufs);
 
 	ret = tdb_storev(db->wtdb->tdb, key, recs, num_dbufs + 1, TDB_REPLACE);
@@ -329,10 +335,12 @@ done:
 /*
   form a ctdb_rec_data record from a key/data pair
  */
-static struct ctdb_rec_data_old *db_ctdb_marshall_record(TALLOC_CTX *mem_ctx, uint32_t reqid,
-						  TDB_DATA key,
-						  struct ctdb_ltdb_header *header,
-						  TDB_DATA data)
+static struct ctdb_rec_data_old *db_ctdb_marshall_record(
+	TALLOC_CTX *mem_ctx,
+	uint32_t reqid,
+	TDB_DATA key,
+	const struct ctdb_ltdb_header *header,
+	TDB_DATA data)
 {
 	size_t length;
 	struct ctdb_rec_data_old *d;
@@ -356,13 +364,14 @@ static struct ctdb_rec_data_old *db_ctdb_marshall_record(TALLOC_CTX *mem_ctx, ui
 
 
 /* helper function for marshalling multiple records */
-static struct ctdb_marshall_buffer *db_ctdb_marshall_add(TALLOC_CTX *mem_ctx,
-					       struct ctdb_marshall_buffer *m,
-					       uint32_t db_id,
-					       uint32_t reqid,
-					       TDB_DATA key,
-					       struct ctdb_ltdb_header *header,
-					       TDB_DATA data)
+static struct ctdb_marshall_buffer *db_ctdb_marshall_add(
+	TALLOC_CTX *mem_ctx,
+	struct ctdb_marshall_buffer *m,
+	uint32_t db_id,
+	uint32_t reqid,
+	TDB_DATA key,
+	const struct ctdb_ltdb_header *header,
+	TDB_DATA data)
 {
 	struct ctdb_rec_data_old *r;
 	size_t m_size, r_size;
@@ -537,9 +546,12 @@ static int db_ctdb_transaction_start(struct db_context *db)
 }
 
 static bool parse_newest_in_marshall_buffer(
-	struct ctdb_marshall_buffer *buf, TDB_DATA key,
-	void (*parser)(TDB_DATA key, struct ctdb_ltdb_header *header,
-		       TDB_DATA data, void *private_data),
+	struct ctdb_marshall_buffer *buf,
+	TDB_DATA key,
+	void (*parser)(TDB_DATA key,
+		       const struct ctdb_ltdb_header *header,
+		       TDB_DATA data,
+		       void *private_data),
 	void *private_data)
 {
 	struct ctdb_rec_data_old *rec = NULL;
@@ -593,8 +605,10 @@ struct pull_newest_from_marshall_buffer_state {
 };
 
 static void pull_newest_from_marshall_buffer_parser(
-	TDB_DATA key, struct ctdb_ltdb_header *header,
-	TDB_DATA data, void *private_data)
+	TDB_DATA key,
+	const struct ctdb_ltdb_header *header,
+	TDB_DATA data,
+	void *private_data)
 {
 	struct pull_newest_from_marshall_buffer_state *state =
 		(struct pull_newest_from_marshall_buffer_state *)private_data;
@@ -840,8 +854,10 @@ static NTSTATUS db_ctdb_delete_transaction(struct db_record *rec)
 }
 
 static void db_ctdb_fetch_db_seqnum_parser(
-	TDB_DATA key, struct ctdb_ltdb_header *header,
-	TDB_DATA data, void *private_data)
+	TDB_DATA key,
+	const struct ctdb_ltdb_header *header,
+	TDB_DATA data,
+	void *private_data)
 {
 	uint64_t *seqnum = (uint64_t *)private_data;
 
@@ -1831,9 +1847,10 @@ struct db_ctdb_parse_record_state {
 	useconds_t sleep_time;
 };
 
-static void db_ctdb_parse_record_parser(
-	TDB_DATA key, struct ctdb_ltdb_header *header,
-	TDB_DATA data, void *private_data)
+static void db_ctdb_parse_record_parser(TDB_DATA key,
+					const struct ctdb_ltdb_header *header,
+					TDB_DATA data,
+					void *private_data)
 {
 	struct db_ctdb_parse_record_state *state =
 		(struct db_ctdb_parse_record_state *)private_data;
@@ -1841,8 +1858,10 @@ static void db_ctdb_parse_record_parser(
 }
 
 static void db_ctdb_parse_record_parser_nonpersistent(
-	TDB_DATA key, struct ctdb_ltdb_header *header,
-	TDB_DATA data, void *private_data)
+	TDB_DATA key,
+	const struct ctdb_ltdb_header *header,
+	TDB_DATA data,
+	void *private_data)
 {
 	struct db_ctdb_parse_record_state *state =
 		(struct db_ctdb_parse_record_state *)private_data;

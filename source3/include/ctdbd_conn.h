@@ -77,10 +77,12 @@ int ctdbd_db_attach(struct ctdbd_connection *conn, const char *name,
 int ctdbd_migrate(struct ctdbd_connection *conn, uint32_t db_id, TDB_DATA key);
 
 struct ctdb_ltdb_header;
-int ctdbd_parse(struct ctdbd_connection *conn, uint32_t db_id,
-		TDB_DATA key, bool local_copy,
+int ctdbd_parse(struct ctdbd_connection *conn,
+		uint32_t db_id,
+		TDB_DATA key,
+		bool local_copy,
 		void (*parser)(TDB_DATA key,
-			       struct ctdb_ltdb_header *header,
+			       const struct ctdb_ltdb_header *header,
 			       TDB_DATA data,
 			       void *private_data),
 		void *private_data);
@@ -201,18 +203,19 @@ int ctdbd_req_recv(
 	TALLOC_CTX *mem_ctx,
 	struct ctdb_req_header **reply);
 
-struct tevent_req *ctdbd_parse_send(TALLOC_CTX *mem_ctx,
-				    struct tevent_context *ev,
-				    struct ctdbd_connection *conn,
-				    uint32_t db_id,
-				    TDB_DATA key,
-				    bool local_copy,
-				    void (*parser)(TDB_DATA key,
-						   struct ctdb_ltdb_header *header,
-						   TDB_DATA data,
-						   void *private_data),
-				    void *private_data,
-				    enum dbwrap_req_state *req_state);
+struct tevent_req *ctdbd_parse_send(
+	TALLOC_CTX *mem_ctx,
+	struct tevent_context *ev,
+	struct ctdbd_connection *conn,
+	uint32_t db_id,
+	TDB_DATA key,
+	bool local_copy,
+	void (*parser)(TDB_DATA key,
+		       const struct ctdb_ltdb_header *header,
+		       TDB_DATA data,
+		       void *private_data),
+	void *private_data,
+	enum dbwrap_req_state *req_state);
 int ctdbd_parse_recv(struct tevent_req *req);
 
 #endif /* _CTDBD_CONN_H */

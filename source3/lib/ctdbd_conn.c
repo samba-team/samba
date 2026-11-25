@@ -1211,10 +1211,12 @@ int ctdbd_migrate(struct ctdbd_connection *conn, uint32_t db_id, TDB_DATA key)
 /*
  * Fetch a record and parse it
  */
-int ctdbd_parse(struct ctdbd_connection *conn, uint32_t db_id,
-		TDB_DATA key, bool local_copy,
+int ctdbd_parse(struct ctdbd_connection *conn,
+		uint32_t db_id,
+		TDB_DATA key,
+		bool local_copy,
 		void (*parser)(TDB_DATA key,
-			       struct ctdb_ltdb_header *header,
+			       const struct ctdb_ltdb_header *header,
 			       TDB_DATA data,
 			       void *private_data),
 		void *private_data)
@@ -2434,7 +2436,7 @@ struct ctdbd_parse_state {
 	struct ctdb_req_call_old ctdb_req;
 	struct iovec iov[2];
 	void (*parser)(TDB_DATA key,
-		       struct ctdb_ltdb_header *header,
+		       const struct ctdb_ltdb_header *header,
 		       TDB_DATA data,
 		       void *private_data);
 	void *private_data;
@@ -2442,18 +2444,19 @@ struct ctdbd_parse_state {
 
 static void ctdbd_parse_done(struct tevent_req *subreq);
 
-struct tevent_req *ctdbd_parse_send(TALLOC_CTX *mem_ctx,
-				    struct tevent_context *ev,
-				    struct ctdbd_connection *conn,
-				    uint32_t db_id,
-				    TDB_DATA key,
-				    bool local_copy,
-				    void (*parser)(TDB_DATA key,
-						   struct ctdb_ltdb_header *header,
-						   TDB_DATA data,
-						   void *private_data),
-				    void *private_data,
-				    enum dbwrap_req_state *req_state)
+struct tevent_req *ctdbd_parse_send(
+	TALLOC_CTX *mem_ctx,
+	struct tevent_context *ev,
+	struct ctdbd_connection *conn,
+	uint32_t db_id,
+	TDB_DATA key,
+	bool local_copy,
+	void (*parser)(TDB_DATA key,
+		       const struct ctdb_ltdb_header *header,
+		       TDB_DATA data,
+		       void *private_data),
+	void *private_data,
+	enum dbwrap_req_state *req_state)
 {
 	struct tevent_req *req = NULL;
 	struct ctdbd_parse_state *state = NULL;
