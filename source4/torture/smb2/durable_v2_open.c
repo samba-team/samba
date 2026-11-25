@@ -7224,14 +7224,24 @@ static bool test_persistent_reconnect_contended_do_one(
 	 */
 	ZERO_STRUCT(h1);
 	if (!node_failure) {
+		/*
+		 * On logoff the server keeps the persistent handle
+		 * as disconnected open ([MS-SMB2] 3.3.5.6) and that
+		 * is done when the response arrives. Just closing the
+		 * connection races with the contending open below,
+		 * the server may notice the disconnect too late.
+		 */
+		status = smb2_logoff(tree1->session);
+		torture_assert_ntstatus_ok_goto(tctx, status, ret, done,
+						"smb2_logoff failed\n");
 		TALLOC_FREE(tree1);
 	} else {
 		ret = torture_stop_ctdb_node(tctx, &tree1, &pnn);
 		torture_assert_goto(tctx, ret, ret, done,
 				    "torture_ctdb_stop_node failed\n");
 		stopped = true;
+		smb_msleep(1000);
 	}
-	smb_msleep(1000);
 
 	/*
 	 * Contend durable open with second open from second client
@@ -7826,7 +7836,24 @@ static bool test_persistent_reconnect_contended_do_two(
 	TALLOC_FREE(tree1);
 	ZERO_STRUCT(h1);
 	ZERO_STRUCT(h2);
-	smb_msleep(100);
+
+	/*
+	 * Reconnect the session of the first client with
+	 * previous_session_id, but not the persistent handles yet.
+	 *
+	 * The server removes the old session before the
+	 * session setup returns ([MS-SMB2] 3.3.5.5.3), so the
+	 * persistent handles are disconnected opens now, even if
+	 * the server didn't notice the closed connection yet.
+	 * Otherwise the contending open below would race with
+	 * the server noticing the disconnect.
+	 */
+	ret = torture_smb2_connection_ext(tctx, previous_session_id,
+					  &options1, &tree1);
+	torture_assert_goto(tctx, ret, ret, done,
+			    "torture_smb2_connection_ext failed\n");
+	tree1->session->transport->lease.handler = torture_lease_handler;
+	tree1->session->transport->lease.private_data = tree1;
 
 	/*
 	 * Contend durable open with second open from second client
@@ -7867,15 +7894,8 @@ static bool test_persistent_reconnect_contended_do_two(
 	}
 
 	/*
-	 * Now reconnect first client and the persistent handle
+	 * Now reconnect the persistent handles
 	 */
-	ret = torture_smb2_connection_ext(tctx, previous_session_id,
-					  &options1, &tree1);
-	torture_assert_goto(tctx, ret, ret, done,
-			    "torture_smb2_connection_ext failed\n");
-	tree1->session->transport->lease.handler = torture_lease_handler;
-	tree1->session->transport->lease.private_data = tree1;
-
 	if (table->held_lease[0] != '\0') {
 		ls = &ls1;
 	} else {
@@ -8368,7 +8388,28 @@ static bool test_persistent_reconnect_contended_oplock_do_one(
 	 * Now disconnect
 	 */
 	TALLOC_FREE(tree1);
-	sleep(1);
+
+	/*
+	 * Reconnect the session of the first client with
+	 * previous_session_id, but not the persistent handles yet.
+	 *
+	 * The server removes the old session before the
+	 * session setup returns ([MS-SMB2] 3.3.5.5.3), so the
+	 * persistent handles are disconnected opens now, even if
+	 * the server didn't notice the closed connection yet.
+	 * Otherwise the contending open below would race with
+	 * the server noticing the disconnect.
+	 */
+	ret = torture_smb2_connection_ext(tctx, previous_session_id,
+					  &options1, &tree1);
+	torture_assert_goto(tctx, ret, ret, done,
+			    "torture_smb2_connection_ext failed\n");
+
+	torture_reset_lease_break_info(tctx, &lease_break_info);
+	tree1->session->transport->lease.handler = torture_lease_handler;
+	tree1->session->transport->lease.private_data = tree1;
+	tree1->session->transport->oplock.handler = ph_oplock_handler;
+	tree1->session->transport->oplock.private_data = tree1;
 
 	/*
 	 * Contend durable open with second open from second client
@@ -8409,19 +8450,8 @@ static bool test_persistent_reconnect_contended_oplock_do_one(
 	}
 
 	/*
-	 * Now reconnect first client and the persistent handle
+	 * Now reconnect the persistent handle
 	 */
-	ret = torture_smb2_connection_ext(tctx, previous_session_id,
-					  &options1, &tree1);
-	torture_assert_goto(tctx, ret, ret, done,
-			    "torture_smb2_connection_ext failed\n");
-
-	torture_reset_lease_break_info(tctx, &lease_break_info);
-	tree1->session->transport->lease.handler = torture_lease_handler;
-	tree1->session->transport->lease.private_data = tree1;
-	tree1->session->transport->oplock.handler = ph_oplock_handler;
-	tree1->session->transport->oplock.private_data = tree1;
-
 	smb2_oplock_create_share(&io,
 				 fname,
 				 smb2_util_share_access(table->share_mode),
