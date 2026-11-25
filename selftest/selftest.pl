@@ -524,6 +524,9 @@ sub read_test_regexes($)
 	while (<LF>) {
 		chomp;
 		next if (/^#/);
+		# An empty regex would match like the last
+		# successfully matched pattern, so skip empty lines
+		next if (/^\s*$/);
 		if (/^(.*?)([ \t]+)\#([\t ]*)(.*?)$/) {
 			push (@ret, [$1, $4]);
 		} else {
