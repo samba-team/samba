@@ -1224,6 +1224,7 @@ int ctdbd_parse(struct ctdbd_connection *conn,
 	struct ctdb_req_call_old req;
 	struct ctdb_req_header *hdr = NULL;
 	struct ctdb_reply_call_old *reply;
+	struct ctdb_ltdb_header ltdb_header = {};
 	TDB_DATA data;
 	struct iovec iov[2];
 	ssize_t nwritten;
@@ -1289,13 +1290,11 @@ int ctdbd_parse(struct ctdbd_connection *conn,
 		goto fail;
 	}
 
+	memcpy(&ltdb_header, reply->data, sizeof(struct ctdb_ltdb_header));
 	data = make_tdb_data(reply->data + sizeof(struct ctdb_ltdb_header),
 			     reply->datalen - sizeof(struct ctdb_ltdb_header));
 
-	parser(key,
-	       (struct ctdb_ltdb_header *)reply->data,
-	       data,
-	       private_data);
+	parser(key, &ltdb_header, data, private_data);
 
 	ret = 0;
  fail:
