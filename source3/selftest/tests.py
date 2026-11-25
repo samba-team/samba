@@ -1853,6 +1853,8 @@ plantestsuite("samba3.blackbox.smbXsrv_client_dead_rec", "fileserver:local",
                "tmp"])
 
 if have_cluster_support:
+    planpythontestsuite("clusteredmember:local",
+                        "samba.tests.libsmb_cluster_open")
     plantestsuite("samba3.blackbox.smbXsrv_client_cross_node", "clusteredmember:local",
                   [os.path.join(samba3srcdir,
                                 "script/tests/test_smbXsrv_client_cross_node.sh"),
