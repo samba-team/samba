@@ -1028,6 +1028,7 @@ static NTSTATUS authsam_check_password_internals(struct auth_method_context *ctx
 	struct auth_user_info_dc *reparented = NULL;
 	struct authn_audit_info *client_audit_info = NULL;
 	struct authn_audit_info *server_audit_info = NULL;
+	bool allow_ntlm_logon;
 
 	if (ctx->auth_ctx->sam_ctx == NULL) {
 		DEBUG(0, ("No SAM available, cannot log in users\n"));
@@ -1125,6 +1126,21 @@ static NTSTATUS authsam_check_password_internals(struct auth_method_context *ctx
 		return nt_status;
 	}
 	(*user_info_dc)->info->user_flags |= NETLOGON_NTLMV2_ENABLED;
+
+	allow_ntlm_logon = lpcfg_allow_ntlm_logon(ctx->auth_ctx->lp_ctx);
+
+	if (user_info->netlogon_trust_account.account_name != NULL) {
+		allow_ntlm_logon = lpcfg_parm_bool(
+			ctx->auth_ctx->lp_ctx,
+			NULL,
+			"allow ntlm logon",
+			user_info->netlogon_trust_account.account_name,
+			allow_ntlm_logon);
+	}
+	if (!allow_ntlm_logon) {
+		talloc_free(tmp_ctx);
+		return NT_STATUS_ACCOUNT_RESTRICTION;
+	}
 
 	result = dsdb_is_protected_user(ctx->auth_ctx->sam_ctx,
 					(*user_info_dc)->sids,

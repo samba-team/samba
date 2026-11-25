@@ -2193,6 +2193,9 @@ sub provision_ad_dc()
 	server schannel require seal:schannel11\$ = no
 	server schannel require seal:torturetest\$ = no
 
+	allow ntlm logon:testntlmallowed\$ = yes
+	allow ntlm logon:testntlmbanned\$ = no
+
 	auth event notification = true
 	dsdb event notification = true
 	dsdb password event notification = true

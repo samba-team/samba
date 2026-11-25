@@ -692,6 +692,7 @@ void loadparm_s3_init_globals(struct loadparm_context *lp_ctx,
 	Globals.server_schannel = true;
 	Globals.server_schannel_require_seal = true;
 	Globals.reject_md5_clients = true;
+	Globals.allow_ntlm_logon = true;
 	Globals.read_raw = true;
 	Globals.write_raw = true;
 	Globals.null_passwords = false;

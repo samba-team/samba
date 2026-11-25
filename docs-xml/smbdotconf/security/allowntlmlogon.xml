@@ -1,0 +1,46 @@
+<samba:parameter name="allow ntlm logon"
+                 context="G"
+                 type="boolean"
+                 xmlns:samba="http://www.samba.org/samba/DTD/samba-doc">
+<description>
+
+	<para>
+	This option controls whether computer accounts are allowed to authenticate
+	using NTLM.
+	</para>
+
+	<para>
+	This option is over-ridden by the <smbconfoption name="allow ntlm logon:COMPUTERACCOUNT"/> option.
+	</para>
+
+</description>
+
+<value type="default">yes</value>
+</samba:parameter>
+
+<samba:parameter name="allow ntlm logon:COMPUTERACCOUNT"
+                 context="G"
+                 type="string"
+                 xmlns:samba="http://www.samba.org/samba/DTD/samba-doc">
+<description>
+
+	<para>
+	If you have configured "allow ntlm logon = no", it is possible to specify
+	explicit an exception per computer account by using 'allow ntlm
+	logon:COMPUTERACCOUNT = yes' as an option. Note that COMPUTERACCOUNT has to
+	be the sAMAccountName value of the account (including the trailing '$'
+	sign).
+	</para>
+
+	<para>
+	This option overrides the '<smbconfoption name="allow ntlm logon"/>' option.
+	</para>
+
+	<programlisting>
+	allow ntlm logon:LEGACYCOMPUTER1$ = no
+	allow ntlm logon:NASBOX$ = no
+	allow ntlm logon:LEGACYCOMPUTER2$ = no
+	</programlisting>
+</description>
+
+</samba:parameter>
