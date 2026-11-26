@@ -986,6 +986,7 @@ static void process_oplock_break_message(struct messaging_context *msg_ctx,
 			if (!NT_STATUS_IS_OK(set_status)) {
 				DBG_DEBUG("leases_db_set failed: %s\n",
 					  nt_errstr(set_status));
+				TALLOC_FREE(lck);
 				return;
 			}
 		}
