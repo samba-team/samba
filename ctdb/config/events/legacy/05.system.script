@@ -140,7 +140,7 @@ monitor_filesystem_usage()
 	done
 }
 
-# shellcheck disable=SC2317
+# shellcheck disable=SC2317,SC2329
 # Called indirectly via check_thresholds()
 dump_memory_info()
 {

@@ -8,10 +8,10 @@
 
 service_name="vsftpd"
 
+# shellcheck disable=SC2317,SC2329
+# Called indirectly via ctdb_service_reconfigure()
 service_reconfigure()
 {
-	# shellcheck disable=SC2317
-	# Called indirectly via ctdb_service_reconfigure()
 	service "$service_name" restart
 }
 

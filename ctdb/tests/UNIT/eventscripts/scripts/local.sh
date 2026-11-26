@@ -557,14 +557,14 @@ simple_test()
 
 	args="$*"
 
-	# shellcheck disable=SC2317
+	# shellcheck disable=SC2317,SC2329
 	# used in unit_test(), etc.
 	test_header()
 	{
 		echo "Running script \"$script $event${args:+ }$args\""
 	}
 
-	# shellcheck disable=SC2317
+	# shellcheck disable=SC2317,SC2329
 	# used in unit_test(), etc.
 	extra_header()
 	{

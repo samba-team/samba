@@ -16,11 +16,11 @@ ctdb_setup_state_dir "service" "$service_name"
 
 ######################################################################
 
+# shellcheck disable=SC2317,SC2329
+# Called indirectly via ctdb_service_reconfigure()
 service_reconfigure()
 {
 	# Restart lock manager, notify clients
-	# shellcheck disable=SC2317
-	# Called indirectly via check_thresholds()
 	if [ -x "${CTDB_HELPER_BINDIR}/statd_callout_helper" ]; then
 		"${CTDB_HELPER_BINDIR}/statd_callout_helper" notify &
 	fi >/dev/null 2>&1
