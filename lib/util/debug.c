@@ -1399,6 +1399,16 @@ bool reopen_logs_internal(void)
 		}
 	}
 	if (i == debug_num_classes) {
+		/*
+		 * No log file left. Class log files might have been
+		 * removed, don't keep writing to them. Leave
+		 * DBGC_ALL alone, we have nothing better.
+		 */
+		for (i = DBGC_ALL + 1; i < debug_num_classes; i++) {
+			debug_close_fd(dbgc_config[i].fd);
+			dbgc_config[i].fd = -1;
+			dbgc_config[i].ino = (ino_t)0;
+		}
 		return false;
 	}
 
