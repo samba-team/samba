@@ -739,12 +739,93 @@ void debuglevel_set_class(size_t idx, int level)
  *                    size of the log. This is a hack, so that we can write
  *                    a message using DEBUG, from open_logs() when we
  *                    are unable to open a new log file for some reason.
+ *
+ *  log_errors      - Messages about failures to reopen or rotate log
+ *                    files. Rotation runs from debug_file_log() while a
+ *                    message is being written. Printing right away would
+ *                    append to that message in format_bufr and clear its
+ *                    header. Collect them here and print them once the
+ *                    current message is out.
+ *
+ *  in_debug1       - Debug1() is writing a message.
  */
 
 static int     debug_count    = 0;
 static char format_bufr[FORMAT_BUFR_SIZE];
 static size_t     format_pos     = 0;
 static bool    log_overflow   = false;
+static char log_errors[1024];
+static bool in_debug1 = false;
+
+static void log_error(const char *func, const char *fmt, ...)
+	PRINTF_ATTRIBUTE(2, 3);
+
+static void log_error(const char *func, const char *fmt, ...)
+{
+	/*
+	 * log_errors is always NUL-terminated, len is at most
+	 * sizeof(log_errors) - 1. Truncation is fine.
+	 */
+	size_t len = strlen(log_errors);
+	va_list ap;
+
+	snprintf(log_errors + len, sizeof(log_errors) - len, "%s: ", func);
+	len = strlen(log_errors);
+
+	va_start(ap, fmt);
+	vsnprintf(log_errors + len, sizeof(log_errors) - len, fmt, ap);
+	va_end(ap);
+
+	/*
+	 * If truncated, still end with a newline. Otherwise
+	 * print_log_errors() would leave a partial line behind for the
+	 * next message to be appended to.
+	 */
+	len = strlen(log_errors);
+	if ((len > 0) && (log_errors[len - 1] != '\n')) {
+		log_errors[len - 1] = '\n';
+	}
+}
+
+#define LOG_ERROR(...) log_error(__func__, __VA_ARGS__)
+
+static void print_log_errors(void)
+{
+	char msg[sizeof(log_errors)];
+	char old_header[sizeof(state.header_str)];
+	size_t old_hs_len = state.hs_len;
+	int old_level = current_msg_level;
+	int old_class = current_msg_class;
+
+	if ((log_errors[0] == '\0') || (format_pos != 0) || in_debug1) {
+		/*
+		 * Nothing to print or in the middle of a message,
+		 * print with the next opportunity.
+		 */
+		return;
+	}
+
+	strlcpy(msg, log_errors, sizeof(msg));
+	log_errors[0] = '\0';
+	memcpy(old_header, state.header_str, sizeof(old_header));
+
+	/*
+	 * Don't rotate while printing, the rotation might add new
+	 * errors.
+	 */
+	log_overflow = true;
+	D_ERR("%s", msg);
+	log_overflow = false;
+
+	/*
+	 * We might be called between two lines of a multi-line
+	 * message.
+	 */
+	current_msg_level = old_level;
+	current_msg_class = old_class;
+	memcpy(state.header_str, old_header, sizeof(old_header));
+	state.hs_len = old_hs_len;
+}
 
 /*
  * Define all the debug class selection names here. Names *MUST NOT* contain
@@ -1287,10 +1368,9 @@ static bool reopen_one_log(struct debug_class *config)
 
 	new_fd = open(logfile, O_WRONLY|O_APPEND|O_CREAT, 0644);
 	if (new_fd == -1) {
-		log_overflow = true;
-		DBG_ERR("Unable to open new log file '%s': %s\n",
-			logfile, strerror(errno));
-		log_overflow = false;
+		LOG_ERROR("Unable to open new log file '%s': %s\n",
+			  logfile,
+			  strerror(errno));
 		return false;
 	}
 
@@ -1323,11 +1403,9 @@ static bool reopen_one_log(struct debug_class *config)
 		}
 
 		if (fd == -1) {
-			log_overflow = true;
-			DBG_ERR("Can't move log file '%s' above fd 2: %s\n",
-				logfile,
-				strerror(err));
-			log_overflow = false;
+			LOG_ERROR("Can't move log file '%s' above fd 2: %s\n",
+				  logfile,
+				  strerror(err));
 			return false;
 		}
 		new_fd = fd;
@@ -1339,10 +1417,9 @@ static bool reopen_one_log(struct debug_class *config)
 
 	ret = fstat(new_fd, &st);
 	if (ret != 0) {
-		log_overflow = true;
-		DBG_ERR("Unable to fstat() new log file '%s': %s\n",
-			logfile, strerror(errno));
-		log_overflow = false;
+		LOG_ERROR("Unable to fstat() new log file '%s': %s\n",
+			  logfile,
+			  strerror(errno));
 		return false;
 	}
 
@@ -1452,6 +1529,8 @@ bool reopen_logs_internal(void)
 	}
 
 	state.reopening_logs = false;
+
+	print_log_errors();
 
 	return ok;
 }
@@ -1675,12 +1754,10 @@ static void do_one_check_log_size(off_t maxlog, struct debug_class *config)
 	err = errno;
 	unlock_log_rotation(lock_fd);
 	if (ret != 0) {
-		log_overflow = true;
-		DBG_ERR("Unable to rename log file '%s' to '%s': %s\n",
-			config->logfile,
-			name,
-			strerror(err));
-		log_overflow = false;
+		LOG_ERROR("Unable to rename log file '%s' to '%s': %s\n",
+			  config->logfile,
+			  name,
+			  strerror(err));
 		return;
 	}
 
@@ -1750,9 +1827,9 @@ void check_log_size( void )
 		if (fd != -1) {
 			smb_set_close_on_exec(fd);
 			dbgc_config[DBGC_ALL].fd = fd;
-			DBG_ERR("check_log_size: open of debug file %s failed "
-				"- using console.\n",
-				dbgc_config[DBGC_ALL].logfile);
+			LOG_ERROR("open of debug file %s failed "
+				  "- using console.\n",
+				  dbgc_config[DBGC_ALL].logfile);
 		} else {
 			/*
 			 * We cannot continue without a debug file handle.
@@ -1761,6 +1838,8 @@ void check_log_size( void )
 		}
 	}
 	debug_count = 0;
+
+	print_log_errors();
 }
 
 /*************************************************************************
@@ -1771,8 +1850,10 @@ void check_log_size( void )
 static void Debug1(const char *msg, size_t msg_len)
 {
 	int old_errno = errno;
+	bool old_in_debug1 = in_debug1;
 
 	debug_count++;
+	in_debug1 = true;
 
 	switch(state.logtype) {
 	case DEBUG_CALLBACK:
@@ -1801,6 +1882,7 @@ static void Debug1(const char *msg, size_t msg_len)
 		break;
 	};
 
+	in_debug1 = old_in_debug1;
 	errno = old_errno;
 }
 
@@ -1891,6 +1973,8 @@ static void format_debug_text( const char *msg )
 
 	/* Just to be safe... */
 	format_bufr[format_pos] = '\0';
+
+	print_log_errors();
 }
 
 /***************************************************************************
@@ -1932,6 +2016,8 @@ bool dbgjson( const char *msg )
 
 	/* Just to be safe... */
 	format_bufr[format_pos] = '\0';
+
+	print_log_errors();
 	return true;
 }
 
@@ -1945,6 +2031,7 @@ bool dbgjson( const char *msg )
 void dbgflush( void )
 {
 	bufr_print();
+	print_log_errors();
 }
 
 bool dbgsetclass(int level, int cls)
