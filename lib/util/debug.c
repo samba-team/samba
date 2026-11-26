@@ -1336,8 +1336,6 @@ bool reopen_logs_internal(void)
 		break;
 	}
 
-	oldumask = umask( 022 );
-
 	for (i = DBGC_ALL; i < debug_num_classes; i++) {
 		if (dbgc_config[i].logfile != NULL) {
 			break;
@@ -1346,6 +1344,8 @@ bool reopen_logs_internal(void)
 	if (i == debug_num_classes) {
 		return false;
 	}
+
+	oldumask = umask(022);
 
 	state.reopening_logs = true;
 
