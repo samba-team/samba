@@ -2,7 +2,7 @@
 
 # CTDB event script for TGTD based iSCSI
 
-[ -n "$CTDB_BASE" ] || \
+[ -n "$CTDB_BASE" ] ||
 	CTDB_BASE=$(d="$(dirname "$0")" && cd -P "$d/../../" && pwd)
 
 . "${CTDB_BASE}/functions"
@@ -29,19 +29,19 @@ ipreallocated)
 	have_ipv6=false
 	# x is intentionally ignored
 	# shellcheck disable=SC2034
-	while IFS='|' read x ip pnn x ; do
-	    case "$ip" in
+	while IFS='|' read x ip pnn x; do
+		case "$ip" in
 		*:*) have_ipv6=true ;;
-		*)   have_ipv4=true ;;
+		*) have_ipv4=true ;;
 		esac
 	done <<EOF
 $all_ips
 EOF
-	if $have_ipv4 ; then
-	    iptables -I INPUT 1 -p tcp --dport 3260 -j DROP
+	if $have_ipv4; then
+		iptables -I INPUT 1 -p tcp --dport 3260 -j DROP
 	fi
-	if $have_ipv6 ; then
-	    ip6tables -I INPUT 1 -p tcp --dport 3260 -j DROP
+	if $have_ipv6; then
+		ip6tables -I INPUT 1 -p tcp --dport 3260 -j DROP
 	fi
 
 	# Stop iSCSI daemon
@@ -55,21 +55,21 @@ EOF
 
 	# Run a script for each currently hosted public IP address
 	ips=$(echo "$all_ips" | awk -F'|' -v pnn="$pnn" '$3 == pnn {print $2}')
-	for ip in $ips ; do
-	    script="${CTDB_START_ISCSI_SCRIPTS}/${ip}.sh"
-	    if [ -x "$script" ] ; then
-		echo "Starting iSCSI service for public address ${ip}"
-		"$script"
-	    fi
+	for ip in $ips; do
+		script="${CTDB_START_ISCSI_SCRIPTS}/${ip}.sh"
+		if [ -x "$script" ]; then
+			echo "Starting iSCSI service for public address ${ip}"
+			"$script"
+		fi
 	done
 
 	# Unblock iSCSI port.  These can be unconditional (compared to
 	# blocking above), since errors are redirected.
-	while iptables -D INPUT -p tcp --dport 3260 -j DROP >/dev/null 2>&1 ; do
-	    :
+	while iptables -D INPUT -p tcp --dport 3260 -j DROP >/dev/null 2>&1; do
+		:
 	done
-	while ip6tables -D INPUT -p tcp --dport 3260 -j DROP >/dev/null 2>&1 ; do
-	    :
+	while ip6tables -D INPUT -p tcp --dport 3260 -j DROP >/dev/null 2>&1; do
+		:
 	done
 
 	;;

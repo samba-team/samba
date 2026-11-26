@@ -21,7 +21,7 @@ service_reconfigure()
 	# Restart lock manager, notify clients
 	# shellcheck disable=SC2317
 	# Called indirectly via check_thresholds()
-	if [ -x "${CTDB_HELPER_BINDIR}/statd_callout_helper" ] ; then
+	if [ -x "${CTDB_HELPER_BINDIR}/statd_callout_helper" ]; then
 		"${CTDB_HELPER_BINDIR}/statd_callout_helper" notify &
 	fi >/dev/null 2>&1
 }
@@ -299,7 +299,7 @@ nfs_check_rpcinfo()
 ##################################################################
 nfs_update_lock_info()
 {
-	if [ -x "$CTDB_HELPER_BINDIR/statd_callout_helper" ] ; then
+	if [ -x "$CTDB_HELPER_BINDIR/statd_callout_helper" ]; then
 		"$CTDB_HELPER_BINDIR/statd_callout_helper" update
 	fi
 }
@@ -312,7 +312,7 @@ nfs_callout_init "$script_state_dir"
 
 case "$1" in
 startup)
-	if [ -x "${CTDB_HELPER_BINDIR}/statd_callout_helper" ] ; then
+	if [ -x "${CTDB_HELPER_BINDIR}/statd_callout_helper" ]; then
 		"${CTDB_HELPER_BINDIR}/statd_callout_helper" startup
 	fi
 
@@ -325,7 +325,7 @@ shutdown)
 
 takeip)
 	nfs_callout "$@" || exit $?
-	if [ -x "${CTDB_HELPER_BINDIR}/statd_callout_helper" ] ; then
+	if [ -x "${CTDB_HELPER_BINDIR}/statd_callout_helper" ]; then
 		"${CTDB_HELPER_BINDIR}/statd_callout_helper" takeip "$3"
 	fi
 	ctdb_service_set_reconfigure

@@ -17,7 +17,7 @@
 #
 # bond1 10.3.3.0/24 10.0.0.1
 
-[ -n "$CTDB_BASE" ] || \
+[ -n "$CTDB_BASE" ] ||
 	CTDB_BASE=$(d="$(dirname "$0")" && cd -P "$d/../../" && pwd)
 
 . "${CTDB_BASE}/functions"
@@ -25,23 +25,23 @@
 load_script_options
 
 [ -f "${CTDB_BASE}/static-routes" ] || {
-    exit 0
+	exit 0
 }
 
 case "$1" in
 ipreallocated)
-        while read iface dest gw; do
-            ip route add "$dest" via "$gw" dev "$iface" >/dev/null 2>&1
-        done <"${CTDB_BASE}/static-routes"
-        ;;
+	while read iface dest gw; do
+		ip route add "$dest" via "$gw" dev "$iface" >/dev/null 2>&1
+	done <"${CTDB_BASE}/static-routes"
+	;;
 
 updateip)
 	oiface=$2
 	niface=$3
 	while read iface dest gw; do
-	    if [ "$niface" = "$iface" ] || [ "$oiface" = "$iface" ] ; then
-		ip route add "$dest" via "$gw" dev "$iface" >/dev/null 2>&1
-	    fi
+		if [ "$niface" = "$iface" ] || [ "$oiface" = "$iface" ]; then
+			ip route add "$dest" via "$gw" dev "$iface" >/dev/null 2>&1
+		fi
 	done <"${CTDB_BASE}/static-routes"
 	;;
 esac

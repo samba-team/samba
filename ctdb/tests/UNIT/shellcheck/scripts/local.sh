@@ -2,16 +2,16 @@
 
 . "${TEST_SCRIPTS_DIR}/script_install_paths.sh"
 
-define_test ()
+define_test()
 {
-    _f=$(basename "$0" ".sh")
+	_f=$(basename "$0" ".sh")
 
-    printf "%-28s - %s\n" "$_f" "$1"
+	printf "%-28s - %s\n" "$_f" "$1"
 }
-shellcheck_test ()
+shellcheck_test()
 {
 	ok_null
-	if type shellcheck >/dev/null 2>&1 ; then
+	if type shellcheck >/dev/null 2>&1; then
 		# Skip some recent checks:
 		#
 		# SC1090: Can't follow non-constant source. Use a
