@@ -569,6 +569,8 @@ NTSTATUS downgrade_lease(struct smbXsrv_client *client,
 	}
 
 	if ((lease_state & ~breaking_to_required) != 0) {
+		uint32_t break_flags = 0;
+
 		DBG_INFO("lease state %"PRIu32" not fully broken from "
 			 "%"PRIu32" to %"PRIu32"\n",
 			 lease_state,
@@ -583,6 +585,8 @@ NTSTATUS downgrade_lease(struct smbXsrv_client *client,
 			 * see the breaking3 and v2_breaking3 tests.
 			 */
 			breaking_to_requested |= SMB2_LEASE_READ;
+			break_flags =
+				SMB2_NOTIFY_BREAK_LEASE_FLAG_ACK_REQUIRED;
 		}
 
 		state = talloc(client,
@@ -595,6 +599,7 @@ NTSTATUS downgrade_lease(struct smbXsrv_client *client,
 		*state = (struct downgrade_lease_additional_state){
 			.im = tevent_create_immediate(state),
 			.client = client,
+			.break_flags = break_flags,
 			.lease_key = *key,
 			.break_from = current_state,
 			.break_to = breaking_to_requested,
@@ -606,10 +611,7 @@ NTSTATUS downgrade_lease(struct smbXsrv_client *client,
 			return NT_STATUS_NO_MEMORY;
 		}
 
-		if (current_state & (SMB2_LEASE_WRITE|SMB2_LEASE_HANDLE)) {
-			state->break_flags =
-				SMB2_NOTIFY_BREAK_LEASE_FLAG_ACK_REQUIRED;
-		} else {
+		if (break_flags == 0) {
 			/*
 			 * This is an async break without
 			 * SMB2_NOTIFY_BREAK_LEASE_FLAG_ACK_REQUIRED
