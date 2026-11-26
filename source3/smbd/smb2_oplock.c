@@ -625,26 +625,6 @@ NTSTATUS downgrade_lease(struct smbXsrv_client *client,
 			breaking_to_requested = 0;
 			breaking_to_required = 0;
 			breaking = false;
-
-			{
-				NTSTATUS set_status;
-
-				set_status = leases_db_set(
-					&sconn->client->global->client_guid,
-					key,
-					current_state,
-					breaking,
-					breaking_to_requested,
-					breaking_to_required,
-					lease_version,
-					epoch);
-
-				if (!NT_STATUS_IS_OK(set_status)) {
-					DBG_DEBUG("leases_db_set failed: %s\n",
-						  nt_errstr(set_status));
-					return set_status;
-				}
-			}
 		}
 
 		tevent_schedule_immediate(state->im,
