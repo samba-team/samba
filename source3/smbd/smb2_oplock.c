@@ -514,6 +514,7 @@ NTSTATUS downgrade_lease(struct smbXsrv_client *client,
 	NTSTATUS status;
 	uint32_t i;
 	struct file_id_buf idbuf;
+	struct downgrade_lease_additional_state *state = NULL;
 
 	DBG_DEBUG("Downgrading %s to %"PRIu32"\n",
 		  file_id_str_buf(id, &idbuf),
@@ -567,11 +568,7 @@ NTSTATUS downgrade_lease(struct smbXsrv_client *client,
 		current_state = lease_state;
 	}
 
-	status = NT_STATUS_OK;
-
 	if ((lease_state & ~breaking_to_required) != 0) {
-		struct downgrade_lease_additional_state *state;
-
 		DBG_INFO("lease state %"PRIu32" not fully broken from "
 			 "%"PRIu32" to %"PRIu32"\n",
 			 lease_state,
@@ -626,13 +623,6 @@ NTSTATUS downgrade_lease(struct smbXsrv_client *client,
 			breaking_to_required = 0;
 			breaking = false;
 		}
-
-		tevent_schedule_immediate(state->im,
-					  client->raw_ev_ctx,
-					  downgrade_lease_additional_trigger,
-					  state);
-
-		status = NT_STATUS_OPLOCK_BREAK_IN_PROGRESS;
 	} else {
 		DBG_DEBUG("breaking from %"PRIu32" to %"PRIu32" - "
 			  "expected %"PRIu32"\n",
@@ -645,25 +635,32 @@ NTSTATUS downgrade_lease(struct smbXsrv_client *client,
 		breaking = false;
 	}
 
-	{
-		NTSTATUS set_status;
+	status = leases_db_set(client_guid,
+			       key,
+			       current_state,
+			       breaking,
+			       breaking_to_requested,
+			       breaking_to_required,
+			       lease_version,
+			       epoch);
+	if (!NT_STATUS_IS_OK(status)) {
+		DBG_WARNING("leases_db_set failed: %s\n", nt_errstr(status));
+		TALLOC_FREE(state);
+		TALLOC_FREE(lck);
+		return status;
+	}
 
-		set_status = leases_db_set(
-			client_guid,
-			key,
-			current_state,
-			breaking,
-			breaking_to_requested,
-			breaking_to_required,
-			lease_version,
-			epoch);
-
-		if (!NT_STATUS_IS_OK(set_status)) {
-			DBG_DEBUG("leases_db_set failed: %s\n",
-				  nt_errstr(set_status));
-			TALLOC_FREE(lck);
-			return set_status;
-		}
+	if (state != NULL) {
+		/*
+		 * Only announce the next break step once the
+		 * database reflects it.
+		 */
+		tevent_schedule_immediate(state->im,
+					  client->raw_ev_ctx,
+					  downgrade_lease_additional_trigger,
+					  state);
+		state = NULL;
+		status = NT_STATUS_OPLOCK_BREAK_IN_PROGRESS;
 	}
 
 	DBG_DEBUG("Downgrading %s to %"PRIu32" => %s\n",
