@@ -46,10 +46,7 @@ ipv4_is_valid_addr()
 	# Get the shell to break up the address into 1 word per octet
 	# Intentional word splitting here
 	# shellcheck disable=SC2086
-	for _o in $(
-		export IFS="."
-		echo $_ip
-	); do
+	for _o in $(IFS="." && echo $_ip); do
 		# The 2>/dev/null stops output from failures where an "octet"
 		# is not numeric.  The test will still fail.
 		if ! [ 0 -le $_o ] && [ $_o -le 255 ] 2>/dev/null; then
@@ -83,10 +80,7 @@ ipv4_host_addr_to_net()
 	_host_ul=0
 	# Intentional word splitting here
 	# shellcheck disable=SC2086
-	for _o in $(
-		export IFS="."
-		echo $_host
-	); do
+	for _o in $(IFS="." && echo $_host); do
 		_host_ul=$(((_host_ul << 8) + _o)) # work around Emacs color bug
 	done
 
