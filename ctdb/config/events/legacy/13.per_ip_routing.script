@@ -144,6 +144,8 @@ ensure_table_id_for_ip()
 			die "ensure_table_id_for_ip: failed to lock file $rt_tables"
 
 		_new="$CTDB_PER_IP_ROUTING_TABLE_ID_LOW"
+		# not -r: maintain historical behaviour
+		# shellcheck disable=SC2162
 		while read _t _l; do
 			# Skip comments
 			case "$_t" in
@@ -210,13 +212,16 @@ get_config_for_ip()
 	if have_link_local_config; then
 		# When parsing public_addresses also split on '/'.  This means
 		# that we get the maskbits as item #2 without further parsing.
-		while IFS="/$IFS" read _i _maskbits _x; do
+		# Use -r to parse like ctdbd, which doesn't process backslashes.
+		while IFS="/$IFS" read -r _i _maskbits _x; do
 			if [ "$_ip" = "$_i" ]; then
 				printf "%s" "$_ip "
 				ipv4_host_addr_to_net "$_ip" "$_maskbits"
 			fi
 		done <"${CTDB_BASE}/public_addresses"
 	else
+		# not -r: maintain historical behaviour
+		# shellcheck disable=SC2162
 		while read _i _rest; do
 			if [ "$_ip" = "$_i" ]; then
 				printf '%s\t%s\n' "$_ip" "$_rest"
@@ -253,6 +258,8 @@ add_routing_for_ip()
 		die "add_routing_for_ip: failed to add rule for $_ip"
 
 	# Add routes to table for any lines matching the IP.
+	# Configuration lines, so not -r: maintain historical behaviour
+	# shellcheck disable=SC2162
 	get_config_for_ip "$_ip" |
 		while read _i _dest _gw; do
 			_r="$_dest ${_gw:+via} $_gw dev $_iface table $_table_id"
@@ -294,7 +301,7 @@ EOF
 flush_rules_and_routes()
 {
 	ip rule show |
-		while read _p _x _i _x _t; do
+		while read -r _p _x _i _x _t; do
 			# Remove trailing colon after priority/preference.
 			_p="${_p%:}"
 			# Only remove rules that match our priority/preference.
@@ -313,7 +320,7 @@ flush_rules_and_routes()
 add_missing_routes()
 {
 	$CTDB ip -v -X | {
-		read _x # skip header line
+		read -r _x # skip header line
 
 		# Read the rest of the lines.  We're only interested in the
 		# "IP" and "ActiveInterface" columns.  The latter is only set
@@ -321,7 +328,7 @@ add_missing_routes()
 		# non-local addresses.  For each IP local address we check if
 		# the relevant routing table is populated and populate it if
 		# not.
-		while IFS="|" read _x _ip _x _iface _x; do
+		while IFS="|" read -r _x _ip _x _iface _x; do
 			[ -n "$_iface" ] || continue
 
 			_table_id="${table_id_prefix}${_ip}"
@@ -344,7 +351,7 @@ remove_bogus_routes()
 	# x is intentionally ignored
 	# shellcheck disable=SC2034
 	ip rule show |
-		while read _p _x _i _x _t; do
+		while read -r _p _x _i _x _t; do
 			# Remove trailing colon after priority/preference.
 			_p="${_p%:}"
 			# Only remove rules that match our priority/preference.

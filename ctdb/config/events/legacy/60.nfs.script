@@ -114,6 +114,9 @@ nfs_check_service()
 
 		# Eval line-by-line.  Expands variable references in values.
 		# Also allows variable name checking, which seems useful.
+		#
+		# not -r: maintain historical behaviour
+		# shellcheck disable=SC2162
 		while read _line; do
 			case "$_line" in
 			\#* | "") : ;; # Ignore comments, blank lines

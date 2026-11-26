@@ -96,7 +96,7 @@ ipreallocated)
 	# Add all nodes (except this node) as LVS servers
 	"${CTDB_HELPER_BINDIR}/ctdb_lvs" list |
 		awk -v pnn="$pnn" '$1 != pnn { print $2 }' |
-		while read ip; do
+		while read -r ip; do
 			ipvsadm -a -t "$CTDB_LVS_PUBLIC_IP" -r "$ip" -g
 			ipvsadm -a -u "$CTDB_LVS_PUBLIC_IP" -r "$ip" -g
 		done

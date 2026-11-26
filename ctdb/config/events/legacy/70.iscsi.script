@@ -29,7 +29,7 @@ ipreallocated)
 	have_ipv6=false
 	# x is intentionally ignored
 	# shellcheck disable=SC2034
-	while IFS='|' read x ip pnn x; do
+	while IFS='|' read -r x ip pnn x; do
 		case "$ip" in
 		*:*) have_ipv6=true ;;
 		*) have_ipv4=true ;;

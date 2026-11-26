@@ -37,7 +37,7 @@ fi
 	pat="${CTDB_DEBUG_HUNG_SCRIPT_STACKPAT:-${default_pat}}"
 	echo "$out" |
 		sed -r -n "s@.*-(.*(${pat}).*),([0-9]*).*@\\3 \\1@p" |
-		while read pid name; do
+		while read -r pid name; do
 			trace=$(cat "/proc/${pid}/stack" 2>/dev/null)
 			# No! Checking the exit code afterwards is
 			# actually clearer...

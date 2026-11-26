@@ -22,10 +22,7 @@ shellcheck_test()
 		#           very well.  Adding directives to handle
 		#           include for both in-tree and installed
 		#           cases just isn't going to be possible.
-		# SC2162: read without -r will mangle backslashes.
-		#         - We never read things with backslashes,
-		#           unnecessary churn.
-		_excludes="SC1090,SC1091,SC2162"
+		_excludes="SC1090,SC1091"
 		unit_test shellcheck --exclude="$_excludes" "$@"
 	else
 		ctdb_test_skip "shellcheck not installed"

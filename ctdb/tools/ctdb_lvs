@@ -66,7 +66,7 @@ get_lvs_nodes()
 	lvs_nodes=$(cat "$CTDB_LVS_NODES") || return 1
 
 	# Sanity check file contents here
-	while read _ip _options; do
+	while read -r _ip _options; do
 		# Skip comments
 		case "$_ip" in
 		\#*) continue ;;
@@ -132,7 +132,7 @@ find_leader()
 
 	# $_ms is an @-delimited list of nodes that are allowed to be the leader
 	_ms="@"
-	while read _ip _options; do
+	while read -r _ip _options; do
 		case "$_options" in
 		"") _ms="${_ms}${_ip}@" ;;
 		esac
@@ -152,7 +152,7 @@ nodes_list()
 
 	# $_ns is a @-delimited list of nodes in the LVS  group
 	_ns="@"
-	while read _ip _options; do
+	while read -r _ip _options; do
 		_ns="${_ns}${_ip}@"
 	done <<EOF
 $lvs_nodes
@@ -180,7 +180,7 @@ nodes_status()
 
 	# $_ns is a @-delimited list of nodes in the LVS  group
 	_ns="@"
-	while read _ip _options; do
+	while read -r _ip _options; do
 		_ns="${_ns}${_ip}@"
 	done <<EOF
 $lvs_nodes
