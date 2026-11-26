@@ -585,26 +585,25 @@ NTSTATUS downgrade_lease(struct smbXsrv_client *client,
 			breaking_to_requested |= SMB2_LEASE_READ;
 		}
 
-		state = talloc_zero(client,
-				    struct downgrade_lease_additional_state);
+		state = talloc(client,
+			       struct downgrade_lease_additional_state);
 		if (state == NULL) {
 			TALLOC_FREE(lck);
 			return NT_STATUS_NO_MEMORY;
 		}
 
-		state->im = tevent_create_immediate(state);
+		*state = (struct downgrade_lease_additional_state){
+			.im = tevent_create_immediate(state),
+			.client = client,
+			.lease_key = *key,
+			.break_from = current_state,
+			.break_to = breaking_to_requested,
+			.new_epoch = (lease_version > 1) ? epoch : 0,
+		};
 		if (state->im == NULL) {
 			TALLOC_FREE(state);
 			TALLOC_FREE(lck);
 			return NT_STATUS_NO_MEMORY;
-		}
-
-		state->client = client;
-		state->lease_key = *key;
-		state->break_from = current_state;
-		state->break_to = breaking_to_requested;
-		if (lease_version > 1) {
-			state->new_epoch = epoch;
 		}
 
 		if (current_state & (SMB2_LEASE_WRITE|SMB2_LEASE_HANDLE)) {
