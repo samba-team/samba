@@ -428,8 +428,14 @@ class S4LoggingTests(TestCaseInTempDir):
         self._write_smb_conf(max_log_size=1)
         os.makedirs(os.path.join(self.tempdir, 'default.old', 'x'))
         self._run_s4_logger(1, '-R', '50')
-        with open(os.path.join(self.tempdir, 'default')) as f:
-            self.assertIn("Unable to rename log file", f.read())
+        with open(os.path.join(self.tempdir, 'default'), 'rb') as f:
+            content = f.read()
+        self.assertIn(b"Unable to rename log file", content)
+        # The message is triggered while writing another one, which
+        # must still appear intact and exactly once.
+        self.assertEqual(content.count(b"logging for '"),
+                         50 * len(CLASS_LIST))
+        self.assertFalse(b"\0" in content, "NUL byte in log file")
         shutil.rmtree(os.path.join(self.tempdir, 'default.old'))
         self.rm_files('default', 'default.lock')
 
