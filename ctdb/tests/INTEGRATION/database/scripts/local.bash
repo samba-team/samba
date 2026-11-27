@@ -94,16 +94,24 @@ db_test_wait_key_dmaster()
 	fi
 }
 
+# Sets $key_flags, which the caller should declare local. Not to be
+# called in a command substitution, which would mask a failing read.
 db_key_flags()
 {
 	local node="$1"
 	local db="$2"
 	local key="$3"
 
-	testprog_onnode "$node" "ctdb-db-test local-read ${db} ${key}"
+	if ! testprog_onnode "$node" \
+		"ctdb-db-test local-read ${db} ${key}"; then
+		ctdb_test_fail "BAD: node ${node} can not read key ${key}"
+	fi
 	# shellcheck disable=SC2154
 	# $outfile is set above by testprog_onnode()
-	sed -n -e 's/^flags: //p' "$outfile"
+	key_flags=$(sed -n -e 's/^flags: //p' "$outfile")
+	if [ -z "$key_flags" ]; then
+		ctdb_test_fail "BAD: node ${node} printed no flags for key ${key}"
+	fi
 }
 
 db_test_key_has_flag()
@@ -112,11 +120,11 @@ db_test_key_has_flag()
 	local db="$2"
 	local key="$3"
 	local flag="$4"
-	local flags
+	local key_flags
 
-	flags=$(db_key_flags "$node" "$db" "$key")
-	if ! echo "$flags" | grep -Eq " ${flag}( |$)"; then
-		ctdb_test_fail "BAD: node ${node} has no ${flag} flag: ${flags}"
+	db_key_flags "$node" "$db" "$key"
+	if ! echo "$key_flags" | grep -Eq " ${flag}( |$)"; then
+		ctdb_test_fail "BAD: node ${node} has no ${flag} flag: ${key_flags}"
 	fi
 }
 
