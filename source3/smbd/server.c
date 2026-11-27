@@ -2930,10 +2930,6 @@ quic_disabled:
 		return -1;
 	}
 
-	if (!cmdline_daemon_cfg->interactive) {
-		daemon_ready("smbd");
-	}
-
 	if (!cmdline_daemon_cfg->daemon) {
 		int ret, sock;
 
@@ -2981,6 +2977,10 @@ quic_disabled:
 		DBG_ERR("smbd could not bind to a socket, which can be caused "
 			"by a bad 'interfaces' line in smb.conf\n");
 		exit_server("Could not bind to any sockets\n");
+	}
+
+	if (!cmdline_daemon_cfg->interactive) {
+		daemon_ready("smbd");
 	}
 
 	TALLOC_FREE(frame);
