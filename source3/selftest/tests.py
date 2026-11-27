@@ -1774,6 +1774,9 @@ plantestsuite("samba3.blackbox.winbind_ignore_domain", "ad_member_idmap_ad:local
 planpythontestsuite("nt4_dc:local", "samba.tests.blackbox.durable_file_id",
                     name="samba3.blackbox.durable_file_id")
 
+planpythontestsuite("nt4_dc:local", "samba.tests.blackbox.durable_brlock",
+                    name="samba3.blackbox.durable_brlock")
+
 planpythontestsuite("nt4_dc:local", "samba.tests.nmbd_browse")
 
 plantestsuite("samba3.blackbox.durable_v2_delay", "simpleserver:local",

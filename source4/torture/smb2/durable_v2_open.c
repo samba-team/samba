@@ -2142,6 +2142,178 @@ static bool test_durable_v2_open_lock_noW_lease(struct torture_context *tctx,
 	return ret;
 }
 
+/*
+ * 1. durable open with L1(RWH) => h1, write to it
+ * 2. lock byte 0 on h1
+ * 3. disconnect
+ * 4. reconnect
+ * 5. open and close without lease
+ * 6. open with L2(RWH) => h2
+ * 7. durable reconnect L1(RWH) => h1 fails
+ *
+ * The open in step 5 removes the disconnected open h1, and with it h1's
+ * byte-range lock, as on Windows: h2 gets RWH. Don't take another
+ * byte-range lock: the request could remove the stale lock before the
+ * Samba blackbox test can inspect brlock.tdb.
+ */
+static bool test_durable_v2_open_lock_removed_disconnected(
+	struct torture_context *tctx,
+	struct smb2_tree *tree)
+{
+	TALLOC_CTX *mem_ctx = NULL;
+	struct smb2_create io = {};
+	struct smb2_lease ls1 = {};
+	struct smb2_lease ls2 = {};
+	struct GUID create_guid = GUID_random();
+	struct GUID_txt_buf guid_buf = {};
+	struct smb2_handle h1 = {};
+	struct smb2_handle h2 = {};
+	bool h2_open = false;
+	struct smb2_lock lck = {};
+	struct smb2_lock_element el = {};
+	NTSTATUS status;
+	const char *fname = NULL;
+	bool keep_file = false;
+	bool ret = true;
+	uint64_t lease1;
+	uint64_t lease2;
+	uint32_t caps;
+	uint32_t lease_state;
+	struct smbcli_options options = {};
+	bool ok;
+
+	caps = smb2cli_conn_server_capabilities(
+		tree->session->transport->conn);
+	if (!(caps & SMB2_CAP_LEASING)) {
+		torture_skip(tctx, "leases are not supported");
+	}
+
+	mem_ctx = talloc_new(tctx);
+	options = tree->session->transport->options;
+
+	/* The blackbox test needs the file's inode after this test exits. */
+	fname = torture_setting_string(tctx, "brlock-test-file", NULL);
+	keep_file = fname != NULL;
+	if (fname == NULL) {
+		const char *guid = GUID_buf_string(&create_guid, &guid_buf);
+
+		fname = talloc_asprintf(mem_ctx, "brlock-%s.dat", guid);
+		torture_assert_goto(tctx,
+				    fname != NULL,
+				    ret,
+				    done,
+				    "Could not allocate the test file name");
+	}
+
+	lease1 = random();
+	lease2 = lease1 + 1;
+	lease_state = smb2_util_lease_state("RWH");
+
+	smb2_lease_v2_create(&io,
+			     &ls1,
+			     false /* dir */,
+			     fname,
+			     lease1,
+			     NULL, /* parent lease key */
+			     lease_state,
+			     0 /* lease epoch */);
+	io.in.durable_open_v2 = true;
+	io.in.create_guid = create_guid;
+	io.in.timeout = UINT32_MAX;
+
+	status = smb2_create(tree, mem_ctx, &io);
+	CHECK_STATUS(status, NT_STATUS_OK);
+	h1 = io.out.file.handle;
+	CHECK_CREATED(&io, CREATED, FILE_ATTRIBUTE_ARCHIVE);
+	CHECK_VAL(io.out.durable_open_v2, true);
+	ls1.lease_epoch += 1;
+	CHECK_LEASE_V2(&io, "RWH", true, lease1, 0, 0, ls1.lease_epoch);
+
+	status = smb2_util_write(tree, h1, "data", 0, 4);
+	CHECK_STATUS(status, NT_STATUS_OK);
+
+	lck.in.locks = &el;
+	lck.in.lock_count = 1;
+	lck.in.file.handle = h1;
+	el.offset = 0;
+	el.length = 1;
+	el.flags = SMB2_LOCK_FLAG_EXCLUSIVE | SMB2_LOCK_FLAG_FAIL_IMMEDIATELY;
+	status = smb2_lock(tree, &lck);
+	CHECK_STATUS(status, NT_STATUS_OK);
+
+	/* Disconnect without closing h1. */
+	TALLOC_FREE(tree);
+
+	ok = torture_smb2_connection_ext(tctx, 0, &options, &tree);
+	if (!ok) {
+		torture_warning(tctx, "couldn't reconnect, bailing\n");
+		ret = false;
+		goto done;
+	}
+
+	smb2_generic_create(&io,
+			    NULL,
+			    false /* dir */,
+			    fname,
+			    NTCREATEX_DISP_OPEN,
+			    SMB2_OPLOCK_LEVEL_NONE,
+			    0,
+			    0);
+	status = smb2_create(tree, mem_ctx, &io);
+	CHECK_STATUS(status, NT_STATUS_OK);
+	CHECK_VAL(io.out.create_action, NTCREATEX_ACTION_EXISTED);
+	status = smb2_util_close(tree, io.out.file.handle);
+	CHECK_STATUS(status, NT_STATUS_OK);
+
+	smb2_lease_v2_create(&io,
+			     &ls2,
+			     false /* dir */,
+			     fname,
+			     lease2,
+			     NULL, /* parent lease key */
+			     lease_state,
+			     0 /* lease epoch */);
+	status = smb2_create(tree, mem_ctx, &io);
+	CHECK_STATUS(status, NT_STATUS_OK);
+	h2 = io.out.file.handle;
+	h2_open = true;
+	CHECK_VAL(io.out.create_action, NTCREATEX_ACTION_EXISTED);
+	ls2.lease_epoch += 1;
+	CHECK_LEASE_V2(&io, "RWH", true, lease2, 0, 0, ls2.lease_epoch);
+
+	status = smb2_util_close(tree, h2);
+	h2_open = false;
+	CHECK_STATUS(status, NT_STATUS_OK);
+
+	ZERO_STRUCT(io);
+	io.in.fname = fname;
+	io.in.durable_handle_v2 = &h1;
+	io.in.create_guid = create_guid;
+	io.in.lease_request_v2 = &ls1;
+	io.in.oplock_level = SMB2_OPLOCK_LEVEL_LEASE;
+
+	status = smb2_create(tree, mem_ctx, &io);
+	CHECK_STATUS(status, NT_STATUS_OBJECT_NAME_NOT_FOUND);
+
+done:
+	if (tree != NULL && h2_open) {
+		smb2_util_close(tree, h2);
+	}
+
+	/*
+	 * If the test failed, h1's lock may still be in brlock.tdb.
+	 * Keep the file in that case so its file id cannot be reused.
+	 */
+	if (tree != NULL && ret && !keep_file) {
+		smb2_util_unlink(tree, fname);
+	}
+
+	TALLOC_FREE(tree);
+	TALLOC_FREE(mem_ctx);
+
+	return ret;
+}
+
 /**
  * 1. stat open (without lease) => h1
  * 2. durable open with RWH => h2
@@ -6030,6 +6202,7 @@ struct torture_suite *torture_smb2_durable_v2_open_init(TALLOC_CTX *ctx)
 	torture_suite_add_1smb2_test(suite, "lock-oplock", test_durable_v2_open_lock_oplock);
 	torture_suite_add_1smb2_test(suite, "lock-lease", test_durable_v2_open_lock_lease);
 	torture_suite_add_1smb2_test(suite, "lock-noW-lease", test_durable_v2_open_lock_noW_lease);
+	torture_suite_add_1smb2_test(suite, "lock-removed-disconnected", test_durable_v2_open_lock_removed_disconnected);
 	torture_suite_add_1smb2_test(suite, "stat-and-lease", test_durable_v2_open_stat_and_lease);
 	torture_suite_add_1smb2_test(suite, "nonstat-and-lease", test_durable_v2_open_nonstat_and_lease);
 	torture_suite_add_1smb2_test(suite, "statRH-and-lease", test_durable_v2_open_statRH_and_lease);
