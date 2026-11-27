@@ -2272,6 +2272,8 @@ static bool share_mode_for_one_entry(
 		  (int)e.stale);
 
 	if (e.stale) {
+		bool disconnected;
+
 		if (DEBUGLEVEL>=10) {
 			DBG_DEBUG("share_mode_entry:\n");
 			NDR_PRINT_DEBUG(share_mode_entry, &e);
@@ -2288,10 +2290,12 @@ static bool share_mode_for_one_entry(
 			SMB_ASSERT(d->num_persistent > 0);
 			d->num_persistent--;
 		}
-		if (e.op_type == LEASE_OPLOCK) {
+
+		disconnected = server_id_is_disconnected(&e_pid);
+		if (e.op_type == LEASE_OPLOCK || disconnected) {
 			/*
-			 * Remember it, its lease has to go once the entries
-			 * have been written back.
+			 * Remember the entry for lease and lock cleanup after
+			 * writeback.
 			 */
 			struct share_mode_entry *tmp = talloc_realloc(
 				talloc_tos(),
@@ -2301,6 +2305,9 @@ static bool share_mode_for_one_entry(
 			if (tmp == NULL) {
 				DBG_ERR("talloc_realloc failed\n");
 			} else {
+				/* Keep the stored lock owner and open ID. */
+				e.pid = e_pid;
+				e.share_file_id = e_share_file_id;
 				tmp[*num_pruned] = e;
 				*pruned = tmp;
 				*num_pruned += 1;
@@ -2437,9 +2444,30 @@ bool share_mode_forall_entries(
 	}
 
 	for (i = 0; i < num_pruned; i++) {
-		remove_lease_if_stale(lck,
-				      &pruned[i].client_guid,
-				      &pruned[i].lease_key);
+		const struct share_mode_entry *e = &pruned[i];
+		bool disconnected;
+
+		disconnected = server_id_is_disconnected(&e->pid);
+		if (disconnected) {
+			bool ok;
+
+			ok = brl_cleanup_disconnected(id, e->share_file_id);
+			if (!ok) {
+				struct file_id_buf id_buf = {};
+
+				DBG_WARNING(
+					"Could not clean up byte-range locks "
+					"for file %s open %" PRIu64 "\n",
+					file_id_str_buf(id, &id_buf),
+					e->share_file_id);
+			}
+		}
+
+		if (e->op_type == LEASE_OPLOCK) {
+			remove_lease_if_stale(lck,
+					      &e->client_guid,
+					      &e->lease_key);
+		}
 	}
 	TALLOC_FREE(pruned);
 

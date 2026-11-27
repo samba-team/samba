@@ -1912,6 +1912,7 @@ bool brl_cleanup_disconnected(struct file_id fid, uint64_t open_persistent_id)
 
 	br_lck = brl_get_locks_for_cleanup(frame, &fid);
 	if (br_lck == NULL) {
+		TALLOC_FREE(frame);
 		return false;
 	}
 
