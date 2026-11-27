@@ -268,30 +268,12 @@ int ctdb_ltdb_fetch(struct ctdb_db_context *ctdb_db,
 int ctdb_ltdb_store(struct ctdb_db_context *ctdb_db, TDB_DATA key, 
 		    struct ctdb_ltdb_header *header, TDB_DATA data)
 {
-	struct ctdb_context *ctdb = ctdb_db->ctdb;
 	TDB_DATA rec[2];
 	uint32_t hsize = sizeof(struct ctdb_ltdb_header);
 	int ret;
 
 	if (ctdb_db->ctdb_ltdb_store_fn) {
 		return ctdb_db->ctdb_ltdb_store_fn(ctdb_db, key, header, data);
-	}
-
-	if (ctdb->flags & CTDB_FLAG_TORTURE) {
-		TDB_DATA old;
-		struct ctdb_ltdb_header *h2;
-
-		old = tdb_fetch(ctdb_db->ltdb->tdb, key);
-		h2 = (struct ctdb_ltdb_header *)old.dptr;
-		if (old.dptr != NULL && old.dsize >= hsize &&
-		    h2->rsn > header->rsn) {
-			DEBUG(DEBUG_ERR,
-			      ("RSN regression! %"PRIu64" %"PRIu64"\n",
-			       h2->rsn, header->rsn));
-		}
-		if (old.dptr != NULL) {
-			free(old.dptr);
-		}
 	}
 
 	rec[0].dsize = hsize;

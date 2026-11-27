@@ -276,7 +276,6 @@ struct ctdb_context {
 	uint32_t pnn; /* our own pnn */
 	uint32_t num_nodes;
 	uint32_t num_connected;
-	unsigned flags;
 	uint32_t capabilities;
 	struct reqid_context *idr;
 	struct ctdb_node **nodes; /* array of nodes in the cluster - indexed by vnn */

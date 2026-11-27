@@ -67,24 +67,6 @@ static int ctdb_ltdb_store_server(struct ctdb_db_context *ctdb_db,
 	bool remove_from_delete_queue = false;
 	uint32_t lmaster;
 
-	if (ctdb->flags & CTDB_FLAG_TORTURE) {
-		TDB_DATA old;
-		struct ctdb_ltdb_header *h2;
-
-		old = tdb_fetch(ctdb_db->ltdb->tdb, key);
-		h2 = (struct ctdb_ltdb_header *)old.dptr;
-		if (old.dptr != NULL &&
-		    old.dsize >= hsize &&
-		    h2->rsn > header->rsn) {
-			DEBUG(DEBUG_ERR,
-			      ("RSN regression! %"PRIu64" %"PRIu64"\n",
-			       h2->rsn, header->rsn));
-		}
-		if (old.dptr) {
-			free(old.dptr);
-		}
-	}
-
 	if (ctdb->vnn_map == NULL) {
 		/*
 		 * Called from a client: always store the record
@@ -303,13 +285,6 @@ int ctdb_ltdb_lock_requeue(struct ctdb_db_context *ctdb_db,
 	    !(errno == EACCES || errno == EAGAIN || errno == EDEADLK)) {
 		/* a hard failure - don't try again */
 		return -1;
-	}
-
-	/* when torturing, ensure we test the contended path */
-	if ((ctdb_db->ctdb->flags & CTDB_FLAG_TORTURE) &&
-	    random() % 5 == 0) {
-		ret = -1;
-		tdb_chainunlock(tdb, key);
 	}
 
 	/* first the non-contended path */

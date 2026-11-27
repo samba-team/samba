@@ -39,11 +39,6 @@ struct ctdb_call_info {
 	uint32_t status;       /* optional reply status - defaults to zero */
 };
 
-/*
-  ctdb flags
-*/
-#define CTDB_FLAG_TORTURE      (1<<1)
-
 struct ctdb_script_list_old {
 	uint32_t num_scripts;
 	struct ctdb_script scripts[1];

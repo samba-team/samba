@@ -295,11 +295,7 @@ static bool queue_io_write(struct ctdb_queue *queue)
 	while (queue->out_queue) {
 		struct ctdb_queue_pkt *pkt = queue->out_queue;
 		ssize_t n;
-		if (queue->ctdb->flags & CTDB_FLAG_TORTURE) {
-			n = write(queue->fd, pkt->data, 1);
-		} else {
-			n = write(queue->fd, pkt->data, pkt->length);
-		}
+		n = write(queue->fd, pkt->data, pkt->length);
 
 		if (n == -1 && errno != EAGAIN && errno != EWOULDBLOCK) {
 			if (pkt->length != pkt->full_length) {
@@ -381,8 +377,7 @@ int ctdb_queue_send(struct ctdb_queue *queue, uint8_t *data, uint32_t length)
 	
 	/* if the queue is empty then try an immediate write, avoiding
 	   queue overhead. This relies on non-blocking sockets */
-	if (queue->out_queue == NULL && queue->fd != -1 &&
-	    !(queue->ctdb->flags & CTDB_FLAG_TORTURE)) {
+	if (queue->out_queue == NULL && queue->fd != -1) {
 		ssize_t n = write(queue->fd, data, length2);
 		if (n == -1 && errno != EAGAIN && errno != EWOULDBLOCK) {
 			TALLOC_FREE(queue->fde);

@@ -1218,14 +1218,6 @@ int ctdb_ctrl_get_all_tunables(struct ctdb_context *ctdb,
 	return 0;
 }
 
-/*
-  set some ctdb flags
-*/
-void ctdb_set_flags(struct ctdb_context *ctdb, unsigned flags)
-{
-	ctdb->flags |= flags;
-}
-
 const char *ctdb_get_socketname(struct ctdb_context *ctdb)
 {
 	return ctdb->daemon.name;
