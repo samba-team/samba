@@ -37,6 +37,7 @@
 #include "lib/util/sys_rw.h"
 #include "lib/util/blocking.h"
 #include "ctdb/include/ctdb_protocol.h"
+#include "ctdb/protocol/protocol_api.h"
 #include "lib/async_req/async_sock.h"
 #include "lib/dbwrap/dbwrap.h"
 #include "lib/dbwrap/dbwrap_rbt.h"
@@ -1355,8 +1356,10 @@ int ctdbd_traverse(struct ctdbd_connection *conn, uint32_t db_id,
 
 	while (true) {
 		struct ctdb_req_header *hdr = NULL;
-		struct ctdb_req_message_old *m;
-		struct ctdb_rec_data_old *d;
+		struct ctdb_req_message_old *m = NULL;
+		uint32_t reqid;
+		size_t rec_len = 0;
+		uint32_t msg_len;
 
 		ret = ctdb_read_packet(conn->fd, conn->timeout, conn, &hdr);
 		if (ret != 0) {
@@ -1373,18 +1376,41 @@ int ctdbd_traverse(struct ctdbd_connection *conn, uint32_t db_id,
 		}
 
 		m = (struct ctdb_req_message_old *)hdr;
-		d = (struct ctdb_rec_data_old *)&m->data[0];
-		if (m->datalen < sizeof(uint32_t) || m->datalen != d->length) {
-			DEBUG(0, ("Got invalid traverse data of length %d\n",
-				  (int)m->datalen));
+
+		/* ctdb_read_packet() allocated hdr->length bytes */
+		msg_len = hdr->length;
+		if (msg_len < offsetof(struct ctdb_req_message_old, data)) {
+			DBG_ERR("Got short traverse message of length "
+				"%" PRIu32 "\n",
+				msg_len);
+			TALLOC_FREE(hdr);
+			return EIO;
+		}
+		msg_len -= offsetof(struct ctdb_req_message_old, data);
+		if (msg_len < m->datalen) {
+			DBG_ERR("msg_len=%" PRIu32 " < datalen=%" PRIu32 "\n",
+				msg_len,
+				m->datalen);
 			TALLOC_FREE(hdr);
 			return EIO;
 		}
 
-		key.dsize = d->keylen;
-		key.dptr  = &d->data[0];
-		data.dsize = d->datalen;
-		data.dptr = &d->data[d->keylen];
+		ret = ctdb_rec_data_pull_data(
+			m->data, m->datalen, &reqid, &key, &data, &rec_len);
+		if (ret != 0) {
+			DBG_ERR("Got invalid traverse data of length "
+				"%" PRIu32 "\n",
+				m->datalen);
+			TALLOC_FREE(hdr);
+			return EIO;
+		}
+		if (rec_len != m->datalen) {
+			DBG_ERR("Record length %zu != datalen %" PRIu32 "\n",
+				rec_len,
+				m->datalen);
+			TALLOC_FREE(hdr);
+			return EIO;
+		}
 
 		if (key.dsize == 0 && data.dsize == 0) {
 			/* end of traverse */
