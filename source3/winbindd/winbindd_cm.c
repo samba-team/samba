@@ -1420,9 +1420,10 @@ static NTSTATUS connect_preferred_dc(TALLOC_CTX *mem_ctx,
 
 	/*
 	 * Check the negative connection cache before talking to it. It going
-	 * down may have triggered the reconnection.
+	 * down may have triggered the reconnection. A forced DC is
+	 * explicitly asked for, try it even if it failed recently.
 	 */
-	if (saf_servername != NULL) {
+	if ((saf_servername != NULL) && !domain->force_dc) {
 		has_entry = has_negative_conn_cache_entry(domain->name,
 				saf_servername);
 		if (has_entry) {
@@ -1469,9 +1470,12 @@ static NTSTATUS connect_preferred_dc(TALLOC_CTX *mem_ctx,
 		return NT_STATUS_OBJECT_NAME_NOT_FOUND;
 	}
 
-	has_entry = has_negative_conn_cache_entry(domain->name, domain->dcname);
-	if (has_entry) {
-		return NT_STATUS_HOST_UNREACHABLE;
+	if (!domain->force_dc) {
+		has_entry = has_negative_conn_cache_entry(domain->name,
+							  domain->dcname);
+		if (has_entry) {
+			return NT_STATUS_HOST_UNREACHABLE;
+		}
 	}
 
 	lp_ctx = loadparm_init_s3(talloc_tos(), loadparm_s3_helpers());
