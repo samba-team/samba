@@ -23,6 +23,9 @@
 #include <talloc.h>
 #include <tdb.h>
 
+#include "lib/util/sys_rw.h"
+#include "lib/util/sys_rw_data.h"
+
 #include "protocol.h"
 #include "protocol_private.h"
 #include "protocol_api.h"
@@ -1856,21 +1859,21 @@ int ctdb_rec_buffer_write(struct ctdb_rec_buffer *recbuf, int fd)
 {
 	ssize_t n;
 
-	n = write(fd, &recbuf->db_id, sizeof(uint32_t));
+	n = sys_write_full(fd, &recbuf->db_id, sizeof(uint32_t));
 	if (n == -1 || (size_t)n != sizeof(uint32_t)) {
-		return (errno != 0 ? errno : EIO);
+		return (n == -1) ? errno : EIO;
 	}
-	n = write(fd, &recbuf->count, sizeof(uint32_t));
+	n = sys_write_full(fd, &recbuf->count, sizeof(uint32_t));
 	if (n == -1 || (size_t)n != sizeof(uint32_t)) {
-		return (errno != 0 ? errno : EIO);
+		return (n == -1) ? errno : EIO;
 	}
-	n = write(fd, &recbuf->buflen, sizeof(size_t));
+	n = sys_write_full(fd, &recbuf->buflen, sizeof(size_t));
 	if (n == -1 || (size_t)n != sizeof(size_t)) {
-		return (errno != 0 ? errno : EIO);
+		return (n == -1) ? errno : EIO;
 	}
-	n = write(fd, recbuf->buf, recbuf->buflen);
+	n = sys_write_full(fd, recbuf->buf, recbuf->buflen);
 	if (n == -1 || (size_t)n != recbuf->buflen) {
-		return (errno != 0 ? errno : EIO);
+		return (n == -1) ? errno : EIO;
 	}
 
 	return 0;
@@ -1898,19 +1901,19 @@ int ctdb_rec_buffer_read(int fd, TALLOC_CTX *mem_ctx,
 		return ENOMEM;
 	}
 
-	n = read(fd, &recbuf->db_id, sizeof(uint32_t));
+	n = read_data(fd, &recbuf->db_id, sizeof(uint32_t));
 	if (n == -1 || (size_t)n != sizeof(uint32_t)) {
-		ret = (errno != 0 ? errno : EIO);
+		ret = (n == -1) ? errno : EIO;
 		goto fail;
 	}
-	n = read(fd, &recbuf->count, sizeof(uint32_t));
+	n = read_data(fd, &recbuf->count, sizeof(uint32_t));
 	if (n == -1 || (size_t)n != sizeof(uint32_t)) {
-		ret = (errno != 0 ? errno : EIO);
+		ret = (n == -1) ? errno : EIO;
 		goto fail;
 	}
-	n = read(fd, &recbuf->buflen, sizeof(size_t));
+	n = read_data(fd, &recbuf->buflen, sizeof(size_t));
 	if (n == -1 || (size_t)n != sizeof(size_t)) {
-		ret = (errno != 0 ? errno : EIO);
+		ret = (n == -1) ? errno : EIO;
 		goto fail;
 	}
 	if (recbuf->buflen >= CTDB_REC_BUFFER_MAX_SIZE) {
@@ -1929,9 +1932,9 @@ int ctdb_rec_buffer_read(int fd, TALLOC_CTX *mem_ctx,
 		goto fail;
 	}
 
-	n = read(fd, recbuf->buf, recbuf->buflen);
+	n = read_data(fd, recbuf->buf, recbuf->buflen);
 	if (n == -1 || (size_t)n != recbuf->buflen) {
-		ret = (errno != 0 ? errno : EIO);
+		ret = (n == -1) ? errno : EIO;
 		goto fail;
 	}
 

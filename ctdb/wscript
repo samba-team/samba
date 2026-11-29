@@ -493,7 +493,7 @@ def build(bld):
                                              protocol_client.c
                                              protocol_debug.c
                                              protocol_sock.c'''),
-                        deps='ctdb-protocol-basic replace talloc tdb')
+                        deps='ctdb-protocol-basic replace sys_rw talloc tdb')
 
     bld.SAMBA_SUBSYSTEM('ctdb-protocol-util',
                         source='protocol/protocol_util.c',
@@ -1094,7 +1094,7 @@ def build(bld):
         bld.SAMBA_BINARY(target,
                          source=src,
                          deps='''ctdb-protocol-tests-common
-                                 samba-util talloc tdb''',
+                                 samba-util sys_rw talloc tdb''',
                          install_path='${CTDB_TEST_LIBEXECDIR}')
 
     bld.SAMBA_BINARY('event_protocol_test',

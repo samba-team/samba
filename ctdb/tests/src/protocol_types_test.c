@@ -19,6 +19,10 @@
 
 #include "replace.h"
 #include "system/filesys.h"
+#include "system/wait.h"
+
+#include <signal.h>
+#include <sys/resource.h>
 
 #include <assert.h>
 
@@ -194,6 +198,146 @@ static void test_ctdb_rec_buffer_read_bad(uint32_t count, size_t buflen)
 	talloc_free(mem_ctx);
 }
 
+/* A pipe can return less data than requested */
+static void test_ctdb_rec_buffer_read_pipe(void)
+{
+	TALLOC_CTX *mem_ctx = talloc_new(NULL);
+	struct ctdb_rec_buffer *p1 = NULL, *p2 = NULL;
+	char filename[] = "ctdb_rec_buffer_test.XXXXXX";
+	TDB_DATA key = {
+		.dptr = discard_const("key"),
+		.dsize = 3,
+	};
+	TDB_DATA data = {
+		.dptr = discard_const("data"),
+		.dsize = 4,
+	};
+	uint8_t *bytes = NULL;
+	int fd, pfd[2], wstatus, ret;
+	off_t len, offset;
+	ssize_t n;
+	mode_t mask;
+	pid_t pid;
+
+	p1 = ctdb_rec_buffer_init(mem_ctx, rand32());
+	assert(p1 != NULL);
+	ret = ctdb_rec_buffer_add(mem_ctx, p1, rand32(), NULL, key, data);
+	assert(ret == 0);
+
+	mask = umask(S_IRWXO | S_IRWXG);
+	fd = mkstemp(filename);
+	umask(mask);
+	assert(fd != -1);
+	unlink(filename);
+
+	ret = ctdb_rec_buffer_write(p1, fd);
+	assert(ret == 0);
+	len = lseek(fd, 0, SEEK_CUR);
+	assert(len > 0);
+	offset = lseek(fd, 0, SEEK_SET);
+	assert(offset == 0);
+	bytes = talloc_size(mem_ctx, len);
+	assert(bytes != NULL);
+	n = read(fd, bytes, len);
+	assert(n == len);
+	close(fd);
+
+	ret = pipe(pfd);
+	assert(ret == 0);
+
+	pid = fork();
+	assert(pid != -1);
+	if (pid == 0) {
+		off_t i;
+
+		close(pfd[0]);
+		for (i = 0; i < len; i++) {
+			n = write(pfd[1], &bytes[i], 1);
+			assert(n == 1);
+			usleep(1000);
+		}
+		exit(0);
+	}
+	close(pfd[1]);
+
+	ret = ctdb_rec_buffer_read(pfd[0], mem_ctx, &p2);
+	assert(ret == 0);
+	verify_ctdb_rec_buffer(p1, p2);
+	close(pfd[0]);
+
+	assert(waitpid(pid, &wstatus, 0) == pid);
+	assert(WIFEXITED(wstatus) && WEXITSTATUS(wstatus) == 0);
+
+	talloc_free(mem_ctx);
+}
+
+/*
+ * The error from a write that fails after partial progress must be
+ * returned, so run a writer with a limit on the size of files
+ */
+static void test_ctdb_rec_buffer_write_error(void)
+{
+	int wstatus;
+	pid_t pid;
+
+	pid = fork();
+	assert(pid != -1);
+	if (pid == 0) {
+		TALLOC_CTX *mem_ctx = talloc_new(NULL);
+		struct rlimit saved, rl;
+		char filename[] = "ctdb_rec_buffer_test.XXXXXX";
+		uint8_t value[4096] = {0};
+		struct ctdb_rec_buffer *p = NULL;
+		TDB_DATA key = {
+			.dptr = discard_const("key"),
+			.dsize = 3,
+		};
+		TDB_DATA data = {
+			.dptr = value,
+			.dsize = sizeof(value),
+		};
+		mode_t mask;
+		int fd, ret, rc;
+
+		p = ctdb_rec_buffer_init(mem_ctx, 0);
+		assert(p != NULL);
+		ret = ctdb_rec_buffer_add(mem_ctx, p, 0, NULL, key, data);
+		assert(ret == 0);
+
+		mask = umask(S_IRWXO | S_IRWXG);
+		fd = mkstemp(filename);
+		umask(mask);
+		assert(fd != -1);
+		unlink(filename);
+
+		signal(SIGXFSZ, SIG_IGN);
+		ret = getrlimit(RLIMIT_FSIZE, &saved);
+		assert(ret == 0);
+		rl = saved;
+		rl.rlim_cur = 1024;
+		ret = setrlimit(RLIMIT_FSIZE, &rl);
+		assert(ret == 0);
+
+		ret = ctdb_rec_buffer_write(p, fd);
+
+		/*
+		 * Only the soft limit was lowered, so this works.  Exit
+		 * handlers, such as for coverage, need to write files.
+		 */
+		rc = setrlimit(RLIMIT_FSIZE, &saved);
+		assert(rc == 0);
+
+		if (ret != EFBIG) {
+			fprintf(stderr, "Expected EFBIG, got %d\n", ret);
+			exit(1);
+		}
+		exit(0);
+	}
+
+	assert(waitpid(pid, &wstatus, 0) == pid);
+	assert(WIFEXITED(wstatus) && WEXITSTATUS(wstatus) == 0);
+}
+
 static void protocol_types_test(void)
 {
 	TEST_FUNC(ctdb_tdb_data)();
@@ -259,6 +403,10 @@ static void protocol_types_test(void)
 
 int main(int argc, const char *argv[])
 {
+	/* These do not depend on random data, so only run them once */
+	test_ctdb_rec_buffer_read_pipe();
+	test_ctdb_rec_buffer_write_error();
+
 	protocol_test_iterate(argc, argv, protocol_types_test);
 	return 0;
 }
