@@ -786,12 +786,12 @@ int32_t ctdb_control_takeover_ip(struct ctdb_context *ctdb,
 	}
 	best_iface = ctdb_vnn_best_iface(ctdb, vnn);
 	if (best_iface == NULL) {
-		D_ERR("takeoverip of IP %s/%u failed to find"
-		      "a usable interface (old %s, have_ip %d)\n",
+		D_ERR("takeoverip of IP %s/%u failed to find "
+		      "a usable interface (old %s, have_ip %s)\n",
 		      ctdb_vnn_address_string(vnn),
 		      vnn->public_netmask_bits,
 		      ctdb_vnn_iface_string(vnn),
-		      have_ip);
+		      have_ip ? "true" : "false");
 		return -1;
 	}
 
