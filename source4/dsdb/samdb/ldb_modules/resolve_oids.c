@@ -515,6 +515,14 @@ static int resolve_oids_search(struct ldb_module *module, struct ldb_request *re
 		return ldb_oom(ldb);
 	}
 
+	/*
+	 * As the above is only a shallow copy, take a
+	 * reference to ensure the values are kept around
+	 */
+	if (talloc_reference(tree, req->op.search.tree) == NULL) {
+		return ldb_oom(ldb);
+	}
+
 	schema = talloc_reference(tree, schema);
 	if (!schema) {
 		return ldb_oom(ldb);
