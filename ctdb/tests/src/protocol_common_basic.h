@@ -118,7 +118,7 @@ static void TEST_FUNC(NAME)(void) \
 
 extern uint8_t BUFFER[1024*1024];
 
-int rand_int(int max);
+unsigned int rand_int(unsigned int max);
 uint8_t rand8(void);
 uint16_t rand16(void);
 int32_t rand32i(void);

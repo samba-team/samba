@@ -32,9 +32,10 @@ uint8_t BUFFER[1024*1024];
  * Functions to generation random data
  */
 
-int rand_int(int max)
+unsigned int rand_int(unsigned int max)
 {
-	return random() % max;
+	/* random() returns long, so force unsigned arithmetic */
+	return (unsigned long)random() % max;
 }
 
 uint8_t rand8(void)
