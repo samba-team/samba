@@ -1829,11 +1829,17 @@ static NTSTATUS cm_open_connection(struct winbindd_domain *domain,
 				domain,
 				WINBINDD_FAILOVER_DC_CONNECTIVITY,
 				NT_STATUS_DOMAIN_CONTROLLER_NOT_FOUND);
-			/* This is the one place where we will
-			   set the global winbindd offline state
-			   to true, if a "WINBINDD_OFFLINE" entry
-			   is found in the winbindd cache. */
-			set_global_winbindd_state_offline();
+
+			/*
+			 * This is the one place where we will set the
+			 * global winbindd offline state to true, if a
+			 * "WINBINDD_OFFLINE" entry is found in the
+			 * winbindd cache. A forced DC being unreachable
+			 * does not mean we are offline.
+			 */
+			if (!domain->force_dc) {
+				set_global_winbindd_state_offline();
+			}
 			result = NT_STATUS_DOMAIN_CONTROLLER_NOT_FOUND;
 			break;
 		}
