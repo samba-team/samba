@@ -401,20 +401,20 @@ static NTSTATUS make_domain_controller_info(TALLOC_CTX *mem_ctx,
 
 	if (dc_unc) {
 		if (!(dc_unc[0] == '\\' && dc_unc[1] == '\\')) {
-			info->dc_unc = talloc_asprintf(mem_ctx, "\\\\%s",
-						       dc_unc);
+			info->dc_unc = talloc_asprintf(info, "\\\\%s", dc_unc);
 		} else {
-			info->dc_unc = talloc_strdup(mem_ctx, dc_unc);
+			info->dc_unc = talloc_strdup(info, dc_unc);
 		}
 		NT_STATUS_HAVE_NO_MEMORY(info->dc_unc);
 	}
 
 	if (dc_address) {
 		if (!(dc_address[0] == '\\' && dc_address[1] == '\\')) {
-			info->dc_address = talloc_asprintf(mem_ctx, "\\\\%s",
+			info->dc_address = talloc_asprintf(info,
+							   "\\\\%s",
 							   dc_address);
 		} else {
-			info->dc_address = talloc_strdup(mem_ctx, dc_address);
+			info->dc_address = talloc_strdup(info, dc_address);
 		}
 		NT_STATUS_HAVE_NO_MEMORY(info->dc_address);
 	}
@@ -426,12 +426,12 @@ static NTSTATUS make_domain_controller_info(TALLOC_CTX *mem_ctx,
 	}
 
 	if (domain_name) {
-		info->domain_name = talloc_strdup(mem_ctx, domain_name);
+		info->domain_name = talloc_strdup(info, domain_name);
 		NT_STATUS_HAVE_NO_MEMORY(info->domain_name);
 	}
 
 	if (forest_name && *forest_name) {
-		info->forest_name = talloc_strdup(mem_ctx, forest_name);
+		info->forest_name = talloc_strdup(info, forest_name);
 		NT_STATUS_HAVE_NO_MEMORY(info->forest_name);
 		flags |= DS_DNS_FOREST_ROOT;
 	}
@@ -439,13 +439,12 @@ static NTSTATUS make_domain_controller_info(TALLOC_CTX *mem_ctx,
 	info->dc_flags = flags;
 
 	if (dc_site_name) {
-		info->dc_site_name = talloc_strdup(mem_ctx, dc_site_name);
+		info->dc_site_name = talloc_strdup(info, dc_site_name);
 		NT_STATUS_HAVE_NO_MEMORY(info->dc_site_name);
 	}
 
 	if (client_site_name) {
-		info->client_site_name = talloc_strdup(mem_ctx,
-						       client_site_name);
+		info->client_site_name = talloc_strdup(info, client_site_name);
 		NT_STATUS_HAVE_NO_MEMORY(info->client_site_name);
 	}
 
