@@ -1498,17 +1498,17 @@ int ctdb_ltdb_header_extract(TDB_DATA *data, struct ctdb_ltdb_header *header)
 
 size_t ctdb_rec_data_len(struct ctdb_rec_data *in)
 {
-	uint32_t u32;
+	uint32_t u32 = 0;
+	size_t len;
 
-	u32 = ctdb_uint32_len(&in->reqid) +
-		ctdb_tdb_datan_len(&in->key) +
-		ctdb_tdb_datan_len(&in->data);
+	len = ctdb_uint32_len(&in->reqid) + ctdb_tdb_datan_len(&in->key) +
+	      ctdb_tdb_datan_len(&in->data);
 
 	if (in->header != NULL) {
-		u32 += ctdb_ltdb_header_len(in->header);
+		len += ctdb_ltdb_header_len(in->header);
 	}
 
-	return ctdb_uint32_len(&u32) + u32;
+	return ctdb_uint32_len(&u32) + len;
 }
 
 void ctdb_rec_data_push(struct ctdb_rec_data *in, uint8_t *buf, size_t *npush)
@@ -1785,9 +1785,12 @@ int ctdb_rec_buffer_add(TALLOC_CTX *mem_ctx, struct ctdb_rec_buffer *recbuf,
 	recdata.data = data;
 
 	len = ctdb_rec_data_len(&recdata);
+	if (len > SIZE_MAX - recbuf->buflen) {
+		return EMSGSIZE;
+	}
 
-	ptr = talloc_realloc(mem_ctx, recbuf->buf, uint8_t,
-			     recbuf->buflen + len);
+	/* talloc_realloc() takes an unsigned int count */
+	ptr = talloc_realloc_size(mem_ctx, recbuf->buf, recbuf->buflen + len);
 	if (ptr == NULL) {
 		return ENOMEM;
 	}
