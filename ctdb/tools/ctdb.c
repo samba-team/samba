@@ -4956,6 +4956,7 @@ static int db_header_read(int fd,
 			  const char *filename,
 			  struct db_header *db_hdr)
 {
+	struct stat st;
 	ssize_t n;
 	int ret;
 
@@ -4975,6 +4976,35 @@ static int db_header_read(int fd,
 			DB_VERSION,
 			db_hdr->version);
 		return EINVAL;
+	}
+
+	ret = fstat(fd, &st);
+	if (ret != 0) {
+		ret = errno;
+		fprintf(stderr, "Failed to stat file %s\n", filename);
+		return ret;
+	}
+
+	/*
+	 * Each record buffer starts with its database ID, record count
+	 * and length, so the file must be large enough for this many
+	 * buffers.  The size is only known for a regular file - this can
+	 * also be a pipe.
+	 */
+	if (S_ISREG(st.st_mode)) {
+		off_t len = st.st_size - (off_t)sizeof(struct db_header);
+		size_t buf_hdr_len = 2 * sizeof(uint32_t) + sizeof(size_t);
+		uintmax_t max_nbuf = 0;
+
+		if (len > 0) {
+			max_nbuf = (uintmax_t)len / buf_hdr_len;
+		}
+		if ((uintmax_t)db_hdr->nbuf > max_nbuf) {
+			fprintf(stderr,
+				"Backup file %s is truncated\n",
+				filename);
+			return EINVAL;
+		}
 	}
 
 	return 0;
