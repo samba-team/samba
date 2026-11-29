@@ -1866,6 +1866,13 @@ int ctdb_rec_buffer_write(struct ctdb_rec_buffer *recbuf, int fd)
 	return 0;
 }
 
+/*
+ * Record buffers are built using talloc_realloc(), so the length of a
+ * valid buffer is less than talloc's maximum allocation size.  This is
+ * MAX_TALLOC_SIZE, which talloc does not export.
+ */
+#define CTDB_REC_BUFFER_MAX_SIZE 0x10000000
+
 int ctdb_rec_buffer_read(int fd, TALLOC_CTX *mem_ctx,
 			 struct ctdb_rec_buffer **out)
 {
@@ -1891,6 +1898,10 @@ int ctdb_rec_buffer_read(int fd, TALLOC_CTX *mem_ctx,
 	n = read(fd, &recbuf->buflen, sizeof(size_t));
 	if (n == -1 || (size_t)n != sizeof(size_t)) {
 		ret = (errno != 0 ? errno : EIO);
+		goto fail;
+	}
+	if (recbuf->buflen >= CTDB_REC_BUFFER_MAX_SIZE) {
+		ret = EMSGSIZE;
 		goto fail;
 	}
 
