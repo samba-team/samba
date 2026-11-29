@@ -1784,7 +1784,7 @@ void verify_ctdb_reply_control_data(struct ctdb_reply_control_data *cd,
 void fill_ctdb_reply_control(TALLOC_CTX *mem_ctx,
 			     struct ctdb_reply_control *c, uint32_t opcode)
 {
-	c->status = -rand_int(2);
+	c->status = (rand_int(2) == 0) ? 0 : -1;
 	if (c->status == 0) {
 		c->errmsg = NULL;
 		fill_ctdb_reply_control_data(mem_ctx, &c->rdata, opcode);
