@@ -4948,6 +4948,37 @@ static int control_backupdb(TALLOC_CTX *mem_ctx,
 	return 0;
 }
 
+/*
+ * Read and check the header of a backup file
+ */
+static int db_header_read(int fd,
+			  const char *filename,
+			  struct db_header *db_hdr)
+{
+	ssize_t n;
+	int ret;
+
+	n = read(fd, db_hdr, sizeof(struct db_header));
+	if (n == -1) {
+		ret = errno;
+		fprintf(stderr,
+			"Failed to read db header from file %s\n",
+			filename);
+		return ret;
+	}
+	db_hdr->name[sizeof(db_hdr->name) - 1] = '\0';
+
+	if (db_hdr->version != DB_VERSION) {
+		fprintf(stderr,
+			"Wrong version of backup file, expected %u, got %lu\n",
+			DB_VERSION,
+			db_hdr->version);
+		return EINVAL;
+	}
+
+	return 0;
+}
+
 static int control_restoredb(TALLOC_CTX *mem_ctx,
 			     struct ctdb_context *ctdb,
 			     int argc,
@@ -4965,7 +4996,6 @@ static int control_restoredb(TALLOC_CTX *mem_ctx,
 	uint32_t generation;
 	uint32_t *pnn_list;
 	char timebuf[128];
-	ssize_t n;
 	int fd;
 	unsigned long i, count;
 	int ret;
@@ -4988,24 +5018,10 @@ static int control_restoredb(TALLOC_CTX *mem_ctx,
 		db_name = argv[1];
 	}
 
-	n = read(fd, &db_hdr, sizeof(struct db_header));
-	if (n == -1) {
-		ret = errno;
+	ret = db_header_read(fd, argv[0], &db_hdr);
+	if (ret != 0) {
 		close(fd);
-		fprintf(stderr,
-			"Failed to read db header from file %s\n",
-			argv[0]);
 		return ret;
-	}
-	db_hdr.name[sizeof(db_hdr.name) - 1] = '\0';
-
-	if (db_hdr.version != DB_VERSION) {
-		fprintf(stderr,
-			"Wrong version of backup file, expected %u, got %lu\n",
-			DB_VERSION,
-			db_hdr.version);
-		close(fd);
-		return EINVAL;
 	}
 
 	if (db_name == NULL) {
@@ -5274,7 +5290,6 @@ static int control_dumpdbbackup(TALLOC_CTX *mem_ctx,
 	struct db_header db_hdr;
 	char timebuf[128];
 	struct dumpdbbackup_state state;
-	ssize_t n;
 	unsigned long i;
 	int fd, ret;
 
@@ -5291,24 +5306,10 @@ static int control_dumpdbbackup(TALLOC_CTX *mem_ctx,
 		return ret;
 	}
 
-	n = read(fd, &db_hdr, sizeof(struct db_header));
-	if (n == -1) {
-		ret = errno;
+	ret = db_header_read(fd, argv[0], &db_hdr);
+	if (ret != 0) {
 		close(fd);
-		fprintf(stderr,
-			"Failed to read db header from file %s\n",
-			argv[0]);
 		return ret;
-	}
-	db_hdr.name[sizeof(db_hdr.name) - 1] = '\0';
-
-	if (db_hdr.version != DB_VERSION) {
-		fprintf(stderr,
-			"Wrong version of backup file, expected %u, got %lu\n",
-			DB_VERSION,
-			db_hdr.version);
-		close(fd);
-		return EINVAL;
 	}
 
 	strftime(timebuf,
