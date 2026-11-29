@@ -122,7 +122,7 @@ static void fill_ctdb_event_request_script(TALLOC_CTX *mem_ctx,
 {
 	fill_ctdb_stringn(mem_ctx, &p->component);
 	fill_ctdb_stringn(mem_ctx, &p->script);
-	if (rand_int(1) == 0) {
+	if (rand_int(2) == 0) {
 		p->action = CTDB_EVENT_SCRIPT_DISABLE;
 	} else {
 		p->action = CTDB_EVENT_SCRIPT_ENABLE;
