@@ -504,10 +504,25 @@ static struct tevent_req *netlogon_ping_send(
 {
 	struct tevent_req *req = NULL, *subreq = NULL;
 	struct netlogon_ping_state *state = NULL;
+	bool deadline;
 
 	req = tevent_req_create(mem_ctx, &state, struct netlogon_ping_state);
 	if (req == NULL) {
 		return NULL;
+	}
+
+	/*
+	 * The caller's deadline, for all protocols: CLDAP would
+	 * otherwise give up only after its own 3 x 2 seconds, the LDAP
+	 * based pings not at all.
+	 */
+	deadline = !timeval_is_zero(&timeout);
+	if (deadline) {
+		bool ok = tevent_req_set_endtime(req, ev, timeout);
+		if (!ok) {
+			/* tevent_req_set_endtime() has failed req */
+			return tevent_req_post(req, ev);
+		}
 	}
 
 	switch (proto) {
