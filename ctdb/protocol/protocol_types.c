@@ -1887,6 +1887,9 @@ int ctdb_rec_buffer_read(int fd, TALLOC_CTX *mem_ctx,
 			 struct ctdb_rec_buffer **out)
 {
 	struct ctdb_rec_buffer *recbuf;
+	struct ctdb_rec_data empty = {
+		.header = NULL,
+	};
 	ssize_t n;
 	int ret;
 
@@ -1911,6 +1914,11 @@ int ctdb_rec_buffer_read(int fd, TALLOC_CTX *mem_ctx,
 		goto fail;
 	}
 	if (recbuf->buflen >= CTDB_REC_BUFFER_MAX_SIZE) {
+		ret = EMSGSIZE;
+		goto fail;
+	}
+	/* No record is shorter than an empty one */
+	if (recbuf->count > recbuf->buflen / ctdb_rec_data_len(&empty)) {
 		ret = EMSGSIZE;
 		goto fail;
 	}

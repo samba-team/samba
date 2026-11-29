@@ -153,14 +153,16 @@ static void test_ctdb_rec_buffer_read_write(void)
 	talloc_free(mem_ctx);
 }
 
-/* A corrupt file can claim a buffer length that is too large */
-static void test_ctdb_rec_buffer_read_too_large(void)
+/*
+ * A corrupt file can claim a buffer length that is too large, or more
+ * records than fit in the buffer
+ */
+static void test_ctdb_rec_buffer_read_bad(uint32_t count, size_t buflen)
 {
 	TALLOC_CTX *mem_ctx = talloc_new(NULL);
 	struct ctdb_rec_buffer *p = NULL;
 	char filename[] = "ctdb_rec_buffer_test.XXXXXX";
-	uint32_t u32 = 0;
-	size_t buflen = CTDB_REC_BUFFER_MAX_SIZE;
+	uint32_t db_id = 0;
 	size_t blocks;
 	ssize_t n;
 	int fd, ret;
@@ -173,11 +175,10 @@ static void test_ctdb_rec_buffer_read_too_large(void)
 	assert(fd != -1);
 	unlink(filename);
 
-	/* db_id and count */
-	n = write(fd, &u32, sizeof(u32));
-	assert(n == sizeof(u32));
-	n = write(fd, &u32, sizeof(u32));
-	assert(n == sizeof(u32));
+	n = write(fd, &db_id, sizeof(db_id));
+	assert(n == sizeof(db_id));
+	n = write(fd, &count, sizeof(count));
+	assert(n == sizeof(count));
 	n = write(fd, &buflen, sizeof(buflen));
 	assert(n == sizeof(buflen));
 
@@ -252,7 +253,8 @@ static void protocol_types_test(void)
 	TEST_FUNC(sock_packet_header)();
 
 	test_ctdb_rec_buffer_read_write();
-	test_ctdb_rec_buffer_read_too_large();
+	test_ctdb_rec_buffer_read_bad(0, CTDB_REC_BUFFER_MAX_SIZE);
+	test_ctdb_rec_buffer_read_bad(1, 0);
 }
 
 int main(int argc, const char *argv[])
