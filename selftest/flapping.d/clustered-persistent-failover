@@ -1,0 +1,7 @@
+# A DBWRAP_STORE_PERSISTENT store of a process on the node stopped with
+# "ctdb stop" (e.g. the scavenger cleaning up a disconnected persistent
+# handle) can't finish while the node is stopped, but its
+# PERSISTENT_IN_PROGRESS marker blocks the record on the other nodes,
+# so the contending open gets an interim response or the reconnect
+# times out.
+^samba3\.clustered\.smb2\.persistent-open-reconnect-contended\.reconnect-contended-failover\(clusteredmember\)
