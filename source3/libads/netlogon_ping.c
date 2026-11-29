@@ -843,7 +843,7 @@ static void netlogon_pings_done(struct tevent_req *subreq)
 		 */
 		return;
 	}
-	if (state->num_good_received == 1) {
+	if (state->num_good_received > 0) {
 		/* We require at least one DC */
 		tevent_req_done(req);
 		return;
