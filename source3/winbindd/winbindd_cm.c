@@ -1413,7 +1413,17 @@ static NTSTATUS connect_preferred_dc(TALLOC_CTX *mem_ctx,
 	 * a DC based on response time and not preference.
 	 */
 	if (domain->force_dc) {
-		saf_servername = domain->dcname;
+		/*
+		 * Copy it, domain->dcname is freed below while we
+		 * still need saf_servername.
+		 */
+		if (domain->dcname != NULL) {
+			saf_servername = talloc_strdup(mem_ctx,
+						       domain->dcname);
+			if (saf_servername == NULL) {
+				return NT_STATUS_NO_MEMORY;
+			}
+		}
 	} else {
 		saf_servername = saf_fetch(mem_ctx, domain->name);
 	}
