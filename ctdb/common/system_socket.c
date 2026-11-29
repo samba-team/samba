@@ -640,6 +640,7 @@ static int ip6_na_build(uint8_t *buffer,
 	uint8_t *p = NULL;
 	size_t leftover = 0;
 	size_t padding = 0;
+	size_t plen;
 	int ret;
 
 	if (addr->sin6_family != AF_INET6) {
@@ -725,14 +726,11 @@ static int ip6_na_build(uint8_t *buffer,
 	 * calculation of ip6->ip6_plen.  This seems to be the lesser
 	 * of two evils...
 	 */
-	ip6->ip6_plen = htons(sizeof(struct nd_neighbor_advert) +
-			      sizeof(struct nd_opt_hdr) +
-			      hardware_addr->sll_halen +
-			      padding);
+	plen = sizeof(struct nd_neighbor_advert) + sizeof(struct nd_opt_hdr) +
+	       hardware_addr->sll_halen + padding;
+	ip6->ip6_plen = htons(plen);
 
-	nd_na->nd_na_cksum = ip6_checksum((uint8_t *)nd_na,
-					  ntohs(ip6->ip6_plen),
-					  ip6);
+	nd_na->nd_na_cksum = ip6_checksum((uint8_t *)nd_na, plen, ip6);
 
 	*len = p - buffer;
 	return 0;
