@@ -83,6 +83,27 @@ PROTOCOL_TYPE3_TEST(struct ctdb_push_record_data, ctdb_push_record_data);
 
 PROTOCOL_TYPE1_TEST(struct sock_packet_header, sock_packet_header);
 
+/*
+ * A record length shorter than the fixed part of a record used to make
+ * the remaining length underflow, so the rest of the record was
+ * parsed beyond the declared length
+ */
+static void test_ctdb_rec_buffer_traverse_short_record(void)
+{
+	uint8_t buf[4 * sizeof(uint32_t)] = {0};
+	struct ctdb_rec_buffer recbuf = {
+		.count = 1,
+		.buf = buf,
+		.buflen = sizeof(buf),
+	};
+	size_t length;
+	int ret;
+
+	/* The record length is 0 */
+	ret = ctdb_rec_buffer_traverse(&recbuf, NULL, &length);
+	assert(ret == EMSGSIZE);
+}
+
 static void test_ctdb_rec_buffer_read_write(void)
 {
 	TALLOC_CTX *mem_ctx = talloc_new(NULL);
@@ -189,6 +210,7 @@ static void protocol_types_test(void)
 	TEST_FUNC(ctdb_ltdb_header)();
 	TEST_FUNC(ctdb_rec_data)();
 	TEST_FUNC(ctdb_rec_buffer)();
+	test_ctdb_rec_buffer_traverse_short_record();
 	TEST_FUNC(ctdb_traverse_start)();
 	TEST_FUNC(ctdb_traverse_all)();
 	TEST_FUNC(ctdb_traverse_start_ext)();

@@ -1568,6 +1568,13 @@ static int ctdb_rec_data_pull_data(uint8_t *buf, size_t buflen,
 	if (buflen < u32) {
 		return EMSGSIZE;
 	}
+	/*
+	 * The length includes the length itself, the reqid and the
+	 * lengths of the key and data, so it can't be shorter than these
+	 */
+	if (u32 < 4 * sizeof(uint32_t)) {
+		return EMSGSIZE;
+	}
 	len = u32;
 
 	ret = ctdb_uint32_pull(buf+offset, len-offset, reqid, &np);
