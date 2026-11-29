@@ -1871,6 +1871,7 @@ int ctdb_rec_buffer_read(int fd, TALLOC_CTX *mem_ctx,
 {
 	struct ctdb_rec_buffer *recbuf;
 	ssize_t n;
+	int ret;
 
 	recbuf = talloc(mem_ctx, struct ctdb_rec_buffer);
 	if (recbuf == NULL) {
@@ -1879,29 +1880,38 @@ int ctdb_rec_buffer_read(int fd, TALLOC_CTX *mem_ctx,
 
 	n = read(fd, &recbuf->db_id, sizeof(uint32_t));
 	if (n == -1 || (size_t)n != sizeof(uint32_t)) {
-		return (errno != 0 ? errno : EIO);
+		ret = (errno != 0 ? errno : EIO);
+		goto fail;
 	}
 	n = read(fd, &recbuf->count, sizeof(uint32_t));
 	if (n == -1 || (size_t)n != sizeof(uint32_t)) {
-		return (errno != 0 ? errno : EIO);
+		ret = (errno != 0 ? errno : EIO);
+		goto fail;
 	}
 	n = read(fd, &recbuf->buflen, sizeof(size_t));
 	if (n == -1 || (size_t)n != sizeof(size_t)) {
-		return (errno != 0 ? errno : EIO);
+		ret = (errno != 0 ? errno : EIO);
+		goto fail;
 	}
 
 	recbuf->buf = talloc_size(recbuf, recbuf->buflen);
 	if (recbuf->buf == NULL) {
-		return ENOMEM;
+		ret = ENOMEM;
+		goto fail;
 	}
 
 	n = read(fd, recbuf->buf, recbuf->buflen);
 	if (n == -1 || (size_t)n != recbuf->buflen) {
-		return (errno != 0 ? errno : EIO);
+		ret = (errno != 0 ? errno : EIO);
+		goto fail;
 	}
 
 	*out = recbuf;
 	return 0;
+
+fail:
+	talloc_free(recbuf);
+	return ret;
 }
 
 size_t ctdb_traverse_start_len(struct ctdb_traverse_start *in)
