@@ -35,6 +35,7 @@
 #include "lib/util/samba_util.h"
 #include "lib/util/util_file.h"
 #include "lib/util/sys_rw.h"
+#include "lib/util/sys_rw_data.h"
 #include "lib/util/smb_strtox.h"
 
 #include "common/db_hash.h"
@@ -4958,9 +4959,9 @@ static int db_header_read(int fd,
 	ssize_t n;
 	int ret;
 
-	n = read(fd, db_hdr, sizeof(struct db_header));
-	if (n == -1) {
-		ret = errno;
+	n = read_data(fd, db_hdr, sizeof(struct db_header));
+	if (n == -1 || (size_t)n != sizeof(struct db_header)) {
+		ret = (n == -1) ? errno : EIO;
 		fprintf(stderr,
 			"Failed to read db header from file %s\n",
 			filename);
