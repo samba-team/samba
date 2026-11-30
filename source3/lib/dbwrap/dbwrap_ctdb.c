@@ -229,7 +229,7 @@ static NTSTATUS db_ctdb_push_record(TALLOC_CTX *mem_ctx,
 {
 	struct ctdbd_connection *conn = messaging_ctdb_connection();
 	TDB_DATA data = {};
-	TDB_DATA ctrl_data;
+	TDB_DATA ctrl_data = {};
 	struct ctdb_push_record_data prd = {
 		.db_id = ctx->db_id,
 		.hdr = *header,
