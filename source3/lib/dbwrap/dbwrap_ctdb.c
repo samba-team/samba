@@ -1257,11 +1257,13 @@ static NTSTATUS db_ctdb_storev(struct db_record *rec,
 	const TDB_DATA *dbufs = orig_dbufs;
 	uint8_t idbuf[SERVER_ID_BUF_LENGTH];
 	struct ctdb_ltdb_header header = crec->header;
+	struct ctdb_ltdb_header push_header = {};
 	struct db_context *pdb = crec->ctdb_ctx->pdb;
 	struct db_ctdb_ctx *pdb_ctdb_ctx = NULL;
 	struct db_record *prec = NULL;
 	bool do_persistent_store = false;
 	bool do_persistent_delete = false;
+	bool push_failed = false;
 	NTSTATUS status;
 	int ret;
 
@@ -1307,10 +1309,12 @@ static NTSTATUS db_ctdb_storev(struct db_record *rec,
 		dbufs = _dbufs;
 		num_dbufs++;
 		header.flags |= CTDB_REC_FLAG_PERSISTENT_IN_PROGRESS;
+
+		/* Both push the record to all nodes below */
+		prepare_local_header_for_push_record(&header);
 	}
 
 	if (do_persistent_store) {
-		prepare_local_header_for_push_record(&header);
 		header.flags |= CTDB_REC_FLAG_PERSISTENT;
 		crec->header.flags |= CTDB_REC_FLAG_PERSISTENT;
 	}
@@ -1382,17 +1386,41 @@ static NTSTATUS db_ctdb_storev(struct db_record *rec,
 	 * before the push is sent. The push then carries an outdated dmaster
 	 * and RSN and the receiving nodes discard it, they hold a newer copy
 	 * in that case anyway.
+	 *
+	 * A store dropping CTDB_REC_FLAG_PERSISTENT has to push as well.
+	 * Otherwise the other nodes keep the copy from the last persistent
+	 * store: vacuuming only removes it once the record is empty, else only
+	 * a migration to that node replaces it. A recovery without this node
+	 * then brings back its persistent entries, for example closed
+	 * persistent handles. The pushed copy loses CTDB_REC_FLAG_PERSISTENT,
+	 * this node's copy keeps it until the backup db delete has committed,
+	 * so that the next store of the record comes here again if anything
+	 * below fails. If this node dies between the push and the commit, the
+	 * backup db keeps the record, and the next restart of the whole
+	 * cluster brings it back.
 	 */
-	if (do_persistent_store) {
-		status = db_ctdb_push_record(rec,
-					     crec->ctdb_ctx,
-					     &crec->header,
-					     rec->key,
-					     orig_dbufs,
-					     orig_num_dbufs);
-		if (!NT_STATUS_IS_OK(status)) {
+	push_header = crec->header;
+	if (do_persistent_delete) {
+		push_header.flags &= ~CTDB_REC_FLAG_PERSISTENT;
+	}
+
+	status = db_ctdb_push_record(rec,
+				     crec->ctdb_ctx,
+				     &push_header,
+				     rec->key,
+				     orig_dbufs,
+				     orig_num_dbufs);
+	if (!NT_STATUS_IS_OK(status)) {
+		if (do_persistent_store) {
 			return status;
 		}
+
+		/*
+		 * Don't fail a close for this. Keep CTDB_REC_FLAG_PERSISTENT
+		 * below, so that the next store of the record pushes again.
+		 */
+		DBG_ERR("Pushing the record failed: %s\n", nt_errstr(status));
+		push_failed = true;
 	}
 
 	/*
@@ -1446,7 +1474,7 @@ static NTSTATUS db_ctdb_storev(struct db_record *rec,
 	SAFE_FREE(data.dptr);
 
 	crec->header.flags &= ~CTDB_REC_FLAG_PERSISTENT_IN_PROGRESS;
-	if (do_persistent_delete) {
+	if (do_persistent_delete && !push_failed) {
 		crec->header.flags &= ~CTDB_REC_FLAG_PERSISTENT;
 	}
 
@@ -1459,7 +1487,7 @@ static NTSTATUS db_ctdb_storev(struct db_record *rec,
 		DBG_ERR("db_ctdb_ltdb_store failed: %s\n", nt_errstr(status));
 		return status;
 	}
-	rec->flags.persistent = do_persistent_store;
+	rec->flags.persistent = do_persistent_store || push_failed;
 	return NT_STATUS_OK;
 }
 
