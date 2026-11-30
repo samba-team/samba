@@ -1190,7 +1190,7 @@ sub smb_client_cmd {
 
     if ($err) {
 	if ($will_die) {
-		die "ERROR: $errstr";
+		die "ERROR: ${errstr}OUTPUT:\n$out";
 	} else {
 		say "ERROR: $errstr";
 	}
