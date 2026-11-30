@@ -10629,6 +10629,346 @@ done:
 	return ret;
 }
 
+/*
+ * Open fname without a lease and close it again. A share mode entry left
+ * over from a closed persistent handle makes this fail with
+ * NT_STATUS_FILE_NOT_AVAILABLE.
+ */
+static NTSTATUS persistent_failover_open_close(struct smb2_tree *tree,
+					       const char *fname)
+{
+	struct smb2_create c = {
+		.in.fname = fname,
+		.in.create_disposition = NTCREATEX_DISP_OPEN,
+		.in.desired_access = SEC_RIGHTS_FILE_READ,
+		.in.share_access = NTCREATEX_SHARE_ACCESS_MASK,
+		.in.impersonation_level = SMB2_IMPERSONATION_IMPERSONATION,
+	};
+	NTSTATUS status;
+
+	status = smb2_create(tree, tree, &c);
+	if (!NT_STATUS_IS_OK(status)) {
+		return status;
+	}
+	return smb2_util_close(tree, c.out.file.handle);
+}
+
+/*
+ * A stale persistent share mode entry blocks the unlink with
+ * NT_STATUS_FILE_NOT_AVAILABLE. The blocked open schedules the scavenger,
+ * which removes the entry once the handle timeout has passed, the tests use
+ * one second. Retry for a while, so that the entry does not hit later tests
+ * that get the same inode number.
+ */
+static void persistent_failover_unlink(struct torture_context *tctx,
+				       struct smb2_tree *tree,
+				       const char *fname)
+{
+	NTSTATUS status = NT_STATUS_OK;
+	const char *err = NULL;
+	int i;
+
+	for (i = 0; i < 10; i++) {
+		status = smb2_util_unlink(tree, fname);
+		if (!NT_STATUS_EQUAL(status, NT_STATUS_FILE_NOT_AVAILABLE)) {
+			return;
+		}
+		smb_msleep(1000);
+	}
+	err = nt_errstr(status);
+	torture_warning(tctx, "Could not unlink %s: %s\n", fname, err);
+}
+
+/*
+ * Continue a node the test has stopped and remove fname. A failed test may
+ * have left no connection, as torture_stop_ctdb_node() frees it, so connect
+ * again if needed.
+ */
+static bool persistent_failover_cleanup(struct torture_context *tctx,
+					struct smbcli_options *options,
+					struct smb2_tree **ptree,
+					bool stopped,
+					uint8_t pnn,
+					const char *fname)
+{
+	bool ok = true;
+
+	if (!stopped && (fname == NULL)) {
+		return true;
+	}
+
+	if (*ptree == NULL) {
+		ok = torture_smb2_connection_ext(tctx, 0, options, ptree);
+		if (!ok) {
+			torture_warning(tctx,
+					"Could not connect for cleanup\n");
+			return false;
+		}
+	}
+
+	if (stopped) {
+		ok = torture_start_ctdb_node(tctx, *ptree, pnn);
+		if (!ok) {
+			torture_warning(tctx,
+					"torture_start_ctdb_node failed\n");
+		}
+	}
+
+	if (fname != NULL) {
+		persistent_failover_unlink(tctx, *ptree, fname);
+	}
+
+	return ok;
+}
+
+/*
+ * A persistent handle pushes its locking.tdb and smbXsrv_open_global.tdb
+ * records to all nodes. Closing the handle has to update these copies as
+ * well, otherwise a recovery without the dmaster brings back the closed
+ * handle.
+ *
+ * 1. Open a file with a persistent handle and close it again
+ * 2. Stop the node right away, the other nodes recover locking.tdb
+ *    without the dmaster's copy
+ * 3. Open the file from another node: no persistent open must be left
+ * 4. Continue the node, open the file again
+ */
+static bool test_persistent_failover_closed_stop(struct torture_context *tctx,
+						 struct smb2_tree *tree)
+{
+	struct smbcli_options options = tree->session->transport->options;
+	struct smb2_create c = {};
+	struct smb2_handle h = {};
+	char *fname = NULL;
+	uint32_t tcon_caps;
+	uint8_t pnn = 0;
+	long rnd;
+	bool stopped = false;
+	bool empty;
+	bool ok;
+	NTSTATUS status;
+	bool ret = true;
+
+	tcon_caps = smb2cli_tcon_capabilities(tree->smbXcli);
+	if (!(tcon_caps & SMB2_SHARE_CAP_CONTINUOUS_AVAILABILITY)) {
+		torture_skip(tctx, "PH are not supported\n");
+	}
+	if (!(tcon_caps & SMB2_SHARE_CAP_SCALEOUT)) {
+		torture_skip(tctx, "Need SO share\n");
+	}
+
+	rnd = random();
+	fname = talloc_asprintf(tctx, "ph_closed_stop-%ld.dat", rnd);
+	torture_assert_not_null_goto(
+		tctx, fname, ret, done, "talloc_asprintf failed\n");
+
+	/* 1. */
+	c = (struct smb2_create){
+		.in.fname = fname,
+		.in.create_disposition = NTCREATEX_DISP_OVERWRITE_IF,
+		.in.desired_access = SEC_RIGHTS_FILE_ALL,
+		.in.share_access = NTCREATEX_SHARE_ACCESS_MASK,
+		.in.impersonation_level = SMB2_IMPERSONATION_IMPERSONATION,
+		.in.durable_open_v2 = true,
+		.in.persistent_open = true,
+		.in.create_guid = GUID_random(),
+		.in.timeout = 1000,
+	};
+
+	status = smb2_create(tree, tree, &c);
+	torture_assert_ntstatus_ok_goto(
+		tctx, status, ret, done, "smb2_create failed\n");
+	h = c.out.file.handle;
+	torture_assert_goto(tctx,
+			    c.out.persistent_open,
+			    ret,
+			    done,
+			    "Persistent open not granted\n");
+
+	status = smb2_util_close(tree, h);
+	torture_assert_ntstatus_ok_goto(
+		tctx, status, ret, done, "smb2_util_close failed\n");
+	ZERO_STRUCT(h);
+
+	/* 2. */
+	ret = torture_stop_ctdb_node(tctx, &tree, &pnn);
+	torture_assert_goto(
+		tctx, ret, ret, done, "torture_stop_ctdb_node failed\n");
+	stopped = true;
+
+	/* 3. */
+	options.client_guid = GUID_random();
+	ret = torture_smb2_connection_ext(tctx, 0, &options, &tree);
+	torture_assert_goto(
+		tctx, ret, ret, done, "torture_smb2_connection_ext failed\n");
+
+	status = persistent_failover_open_close(tree, fname);
+	torture_assert_ntstatus_ok_goto(
+		tctx, status, ret, done, "open after stop failed\n");
+
+	/* 4. */
+	stopped = false;
+	ret = torture_start_ctdb_node(tctx, tree, pnn);
+	torture_assert_goto(
+		tctx, ret, ret, done, "torture_start_ctdb_node failed\n");
+
+	status = persistent_failover_open_close(tree, fname);
+	torture_assert_ntstatus_ok_goto(
+		tctx, status, ret, done, "open after continue failed\n");
+
+done:
+	empty = smb2_util_handle_empty(h);
+	if (!empty) {
+		smb2_util_close(tree, h);
+	}
+
+	ok = persistent_failover_cleanup(
+		tctx, &options, &tree, stopped, pnn, fname);
+	if (!ok && ret) {
+		torture_result(tctx, TORTURE_FAIL, "Cleanup failed\n");
+		ret = false;
+	}
+
+	TALLOC_FREE(tree);
+	TALLOC_FREE(fname);
+	return ret;
+}
+
+/*
+ * The stopped node keeps its copy of the locking.tdb record while the
+ * remaining nodes go on without it.
+ *
+ * 1. Open a file with a persistent handle
+ * 2. Stop the node
+ * 3. Reconnect the handle on another node and close it
+ * 4. Continue the node, locking.tdb is recovered with its old copy
+ * 5. Open the file: no persistent open must be left
+ */
+static bool test_persistent_failover_closed_continue(
+	struct torture_context *tctx,
+	struct smb2_tree *tree)
+{
+	struct smbcli_options options = tree->session->transport->options;
+	struct GUID create_guid = GUID_random();
+	struct smb2_create c = {};
+	struct smb2_handle h = {};
+	struct smb2_handle ph = {};
+	uint64_t previous_session_id;
+	char *fname = NULL;
+	uint32_t tcon_caps;
+	uint8_t pnn = 0;
+	long rnd;
+	bool stopped = false;
+	bool empty;
+	bool ok;
+	NTSTATUS status;
+	bool ret = true;
+
+	tcon_caps = smb2cli_tcon_capabilities(tree->smbXcli);
+	if (!(tcon_caps & SMB2_SHARE_CAP_CONTINUOUS_AVAILABILITY)) {
+		torture_skip(tctx, "PH are not supported\n");
+	}
+	if (!(tcon_caps & SMB2_SHARE_CAP_SCALEOUT)) {
+		torture_skip(tctx, "Need SO share\n");
+	}
+
+	previous_session_id = smb2cli_session_current_id(
+		tree->session->smbXcli);
+
+	rnd = random();
+	fname = talloc_asprintf(tctx, "ph_closed_continue-%ld.dat", rnd);
+	torture_assert_not_null_goto(
+		tctx, fname, ret, done, "talloc_asprintf failed\n");
+
+	/* 1. */
+	c = (struct smb2_create){
+		.in.fname = fname,
+		.in.create_disposition = NTCREATEX_DISP_OVERWRITE_IF,
+		.in.desired_access = SEC_RIGHTS_FILE_ALL,
+		.in.share_access = NTCREATEX_SHARE_ACCESS_MASK,
+		.in.impersonation_level = SMB2_IMPERSONATION_IMPERSONATION,
+		.in.durable_open_v2 = true,
+		.in.persistent_open = true,
+		.in.create_guid = create_guid,
+		.in.timeout = 1000,
+	};
+
+	status = smb2_create(tree, tree, &c);
+	torture_assert_ntstatus_ok_goto(
+		tctx, status, ret, done, "smb2_create failed\n");
+	h = c.out.file.handle;
+	ph = h;
+	torture_assert_goto(tctx,
+			    c.out.persistent_open,
+			    ret,
+			    done,
+			    "Persistent open not granted\n");
+
+	/* 2. */
+	ZERO_STRUCT(h);
+	ret = torture_stop_ctdb_node(tctx, &tree, &pnn);
+	torture_assert_goto(
+		tctx, ret, ret, done, "torture_stop_ctdb_node failed\n");
+	stopped = true;
+
+	/* 3. */
+	ret = torture_smb2_connection_ext(tctx,
+					  previous_session_id,
+					  &options,
+					  &tree);
+	torture_assert_goto(
+		tctx, ret, ret, done, "torture_smb2_connection_ext failed\n");
+
+	c = (struct smb2_create){
+		.in.fname = fname,
+		.in.create_disposition = NTCREATEX_DISP_OPEN,
+		.in.desired_access = SEC_RIGHTS_FILE_ALL,
+		.in.share_access = NTCREATEX_SHARE_ACCESS_MASK,
+		.in.impersonation_level = SMB2_IMPERSONATION_IMPERSONATION,
+		.in.durable_handle_v2 = &ph,
+		.in.create_guid = create_guid,
+		.in.persistent_open = true,
+	};
+
+	status = smb2_create(tree, tree, &c);
+	torture_assert_ntstatus_ok_goto(
+		tctx, status, ret, done, "reconnect failed\n");
+	h = c.out.file.handle;
+
+	status = smb2_util_close(tree, h);
+	torture_assert_ntstatus_ok_goto(
+		tctx, status, ret, done, "smb2_util_close failed\n");
+	ZERO_STRUCT(h);
+
+	/* 4. */
+	stopped = false;
+	ret = torture_start_ctdb_node(tctx, tree, pnn);
+	torture_assert_goto(
+		tctx, ret, ret, done, "torture_start_ctdb_node failed\n");
+
+	/* 5. */
+	status = persistent_failover_open_close(tree, fname);
+	torture_assert_ntstatus_ok_goto(
+		tctx, status, ret, done, "open after continue failed\n");
+
+done:
+	empty = smb2_util_handle_empty(h);
+	if (!empty) {
+		smb2_util_close(tree, h);
+	}
+
+	ok = persistent_failover_cleanup(
+		tctx, &options, &tree, stopped, pnn, fname);
+	if (!ok && ret) {
+		torture_result(tctx, TORTURE_FAIL, "Cleanup failed\n");
+		ret = false;
+	}
+
+	TALLOC_FREE(tree);
+	TALLOC_FREE(fname);
+	return ret;
+}
+
 static bool test_persistent_reconnect_contended_failover(
 	struct torture_context *tctx,
 	struct smb2_tree *_tree)
@@ -10662,6 +11002,8 @@ struct torture_suite *torture_smb2_persistent_open_failover_init(TALLOC_CTX *ctx
 	suite->description = talloc_strdup(suite, "SMB3-Persistent-Open Failover Tests");
 
 	torture_suite_add_1smb2_test(suite, "failover-reconnect", test_persistent_failover_reconnect);
+	torture_suite_add_1smb2_test(suite, "closed-stop", test_persistent_failover_closed_stop);
+	torture_suite_add_1smb2_test(suite, "closed-continue", test_persistent_failover_closed_continue);
 
 	return suite;
 }
