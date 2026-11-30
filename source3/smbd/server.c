@@ -1182,7 +1182,7 @@ static void smbd_accept_connection(struct tevent_context *ev,
 		and use %I in the filename.
 	*/
 
-	if (pid != 0) {
+	if (pid > 0) {
 		add_child_pid(s->parent, pid);
 	}
 
