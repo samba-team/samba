@@ -24,7 +24,9 @@ test_change_machine_secret_at() {
     $VALGRIND "$BINDIR/wbinfo" --change-secret-at=$DC_SERVER || return 1
 
     # Force replication
-    $VALGRIND "$BINDIR/samba-tool" drs replicate -U Administrator%locDCpass1 $REPL_TARGET $DC_SERVER DC=samba,DC=example,DC=com
+    $VALGRIND "$BINDIR/samba-tool" drs replicate \
+        -U"$DC_USERNAME%$DC_PASSWORD" \
+        $REPL_TARGET $DC_SERVER DC=samba,DC=example,DC=com
 }
 
 testit "change machine secret at" test_change_machine_secret_at || failed=$(("$failed" + 1))
