@@ -1325,68 +1325,7 @@ static NTSTATUS db_ctdb_storev(struct db_record *rec,
 		return status;
 	}
 
-	if (do_persistent_delete) {
-		ret = tdb_chainunlock(crec->ctdb_ctx->wtdb->tdb, rec->key);
-		if (ret != 0) {
-			DBG_ERR("tdb_chainunlock failed\n");
-			return NT_STATUS_INTERNAL_DB_ERROR;
-		}
-		crec->locked = false;
-
-		/*
-		 * With "persistent handles durability = partial_outage"
-		 * there is no backup db to remove the record from, but the
-		 * record still has to lose CTDB_REC_FLAG_PERSISTENT below.
-		 */
-		if (pdb != NULL) {
-			pdb_ctdb_ctx = talloc_get_type_abort(
-				pdb->private_data, struct db_ctdb_ctx);
-
-			prec = db_ctdb_fetch_locked_persistent(pdb_ctdb_ctx,
-							       talloc_tos(),
-							       rec->key);
-			if (prec == NULL) {
-				DBG_ERR("db_ctdb_fetch_locked_persistent "
-					"failed\n");
-				return NT_STATUS_INTERNAL_ERROR;
-			}
-
-			status = db_ctdb_delete_transaction(prec);
-			if (!NT_STATUS_IS_OK(status)) {
-				DBG_ERR("db_ctdb_delete_transaction failed: "
-					"%s\n", nt_errstr(status));
-				TALLOC_FREE(prec);
-				return status;
-			}
-
-			/* This commits the transaction */
-			TALLOC_FREE(prec);
-		}
-
-		ret = db_ctdb_migrate_locked(crec, rec->key, &data);
-		if (ret != 0) {
-			DBG_ERR("db_ctdb_migrate failed\n");
-			return NT_STATUS_INTERNAL_ERROR;
-		}
-		SAFE_FREE(data.dptr);
-
-		crec->header.flags &= ~CTDB_REC_FLAG_PERSISTENT_IN_PROGRESS;
-                crec->header.flags &= ~CTDB_REC_FLAG_PERSISTENT;
-
-		status = db_ctdb_ltdb_store(crec->ctdb_ctx,
-					    rec->key,
-					    &crec->header,
-					    orig_dbufs,
-					    orig_num_dbufs);
-		if (!NT_STATUS_IS_OK(status)) {
-			DBG_ERR("db_ctdb_ltdb_store failed: %s\n", nt_errstr(status));
-			return status;
-		}
-		rec->flags.persistent = false;
-		return NT_STATUS_OK;
-	}
-
-	if (!do_persistent_store) {
+	if (!do_persistent_store && !do_persistent_delete) {
 		return NT_STATUS_OK;
 	}
 
@@ -1444,20 +1383,23 @@ static NTSTATUS db_ctdb_storev(struct db_record *rec,
 	 * and RSN and the receiving nodes discard it, they hold a newer copy
 	 * in that case anyway.
 	 */
-	status = db_ctdb_push_record(rec,
-				     crec->ctdb_ctx,
-				     &crec->header,
-				     rec->key,
-				     orig_dbufs,
-				     orig_num_dbufs);
-	if (!NT_STATUS_IS_OK(status)) {
-		return status;
+	if (do_persistent_store) {
+		status = db_ctdb_push_record(rec,
+					     crec->ctdb_ctx,
+					     &crec->header,
+					     rec->key,
+					     orig_dbufs,
+					     orig_num_dbufs);
+		if (!NT_STATUS_IS_OK(status)) {
+			return status;
+		}
 	}
 
 	/*
 	 * With "persistent handles durability = partial_outage" there is no
 	 * backup db. The push above has put the record on every node, which
-	 * is all that setting promises.
+	 * is all that setting promises. A delete still has to drop
+	 * CTDB_REC_FLAG_PERSISTENT below.
 	 */
 	if (pdb != NULL) {
 		pdb_ctdb_ctx = talloc_get_type_abort(
@@ -1471,12 +1413,16 @@ static NTSTATUS db_ctdb_storev(struct db_record *rec,
 			return NT_STATUS_INTERNAL_ERROR;
 		}
 
-		status = db_ctdb_storev_transaction(prec,
-						    orig_dbufs,
-						    orig_num_dbufs,
-						    flag);
+		if (do_persistent_store) {
+			status = db_ctdb_storev_transaction(prec,
+							    orig_dbufs,
+							    orig_num_dbufs,
+							    flag);
+		} else {
+			status = db_ctdb_delete_transaction(prec);
+		}
 		if (!NT_STATUS_IS_OK(status)) {
-			DBG_ERR("db_ctdb_storev_transaction failed: %s\n",
+			DBG_ERR("Updating the backup db failed: %s\n",
 				nt_errstr(status));
 			TALLOC_FREE(prec);
 			return status;
@@ -1500,6 +1446,9 @@ static NTSTATUS db_ctdb_storev(struct db_record *rec,
 	SAFE_FREE(data.dptr);
 
 	crec->header.flags &= ~CTDB_REC_FLAG_PERSISTENT_IN_PROGRESS;
+	if (do_persistent_delete) {
+		crec->header.flags &= ~CTDB_REC_FLAG_PERSISTENT;
+	}
 
 	status = db_ctdb_ltdb_store(crec->ctdb_ctx,
 				    rec->key,
@@ -1510,8 +1459,8 @@ static NTSTATUS db_ctdb_storev(struct db_record *rec,
 		DBG_ERR("db_ctdb_ltdb_store failed: %s\n", nt_errstr(status));
 		return status;
 	}
-	rec->flags.persistent = true;
-	return status;
+	rec->flags.persistent = do_persistent_store;
+	return NT_STATUS_OK;
 }
 
 
