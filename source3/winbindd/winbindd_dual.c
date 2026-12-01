@@ -1203,6 +1203,12 @@ void winbind_msg_dump_domain_list(struct messaging_context *msg_ctx,
 
 	DEBUG(5,("winbind_msg_dump_domain_list all domains\n"));
 
+	s = talloc_strdup(mem_ctx, "");
+	if (s == NULL) {
+		TALLOC_FREE(mem_ctx);
+		return;
+	}
+
 	for (dom = domain_list(); dom; dom=dom->next) {
 		message = NDR_PRINT_STRUCT_STRING(mem_ctx, winbindd_domain, dom);
 		if (!message) {
