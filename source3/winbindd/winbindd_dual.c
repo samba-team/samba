@@ -1162,7 +1162,7 @@ void winbind_msg_dump_domain_list(struct messaging_context *msg_ctx,
 				  struct server_id server_id,
 				  DATA_BLOB *data)
 {
-	TALLOC_CTX *mem_ctx;
+	TALLOC_CTX *mem_ctx = NULL;
 	const char *message = NULL;
 	const char *domain = NULL;
 	char *s = NULL;
@@ -1173,7 +1173,7 @@ void winbind_msg_dump_domain_list(struct messaging_context *msg_ctx,
 
 	mem_ctx = talloc_init("winbind_msg_dump_domain_list");
 	if (!mem_ctx) {
-		return;
+		goto out;
 	}
 
 	if (data->length > 0) {
@@ -1188,38 +1188,32 @@ void winbind_msg_dump_domain_list(struct messaging_context *msg_ctx,
 		message = NDR_PRINT_STRUCT_STRING(mem_ctx, winbindd_domain,
 						  find_domain_from_name_noinit(domain));
 		if (!message) {
-			TALLOC_FREE(mem_ctx);
-			return;
+			goto out;
 		}
 
 		messaging_send_buf(msg_ctx, server_id,
 				   MSG_WINBIND_DUMP_DOMAIN_LIST,
 				   (const uint8_t *)message, strlen(message) + 1);
 
-		TALLOC_FREE(mem_ctx);
-
-		return;
+		goto out;
 	}
 
 	DEBUG(5,("winbind_msg_dump_domain_list all domains\n"));
 
 	s = talloc_strdup(mem_ctx, "");
 	if (s == NULL) {
-		TALLOC_FREE(mem_ctx);
-		return;
+		goto out;
 	}
 
 	for (dom = domain_list(); dom; dom=dom->next) {
 		message = NDR_PRINT_STRUCT_STRING(mem_ctx, winbindd_domain, dom);
 		if (!message) {
-			TALLOC_FREE(mem_ctx);
-			return;
+			goto out;
 		}
 
 		s = talloc_asprintf_append(s, "%s\n", message);
 		if (!s) {
-			TALLOC_FREE(mem_ctx);
-			return;
+			goto out;
 		}
 	}
 
@@ -1231,6 +1225,7 @@ void winbind_msg_dump_domain_list(struct messaging_context *msg_ctx,
 		nt_errstr(status)));
 	}
 
+out:
 	TALLOC_FREE(mem_ctx);
 }
 
