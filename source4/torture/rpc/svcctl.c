@@ -277,6 +277,171 @@ static bool test_QueryServiceStatusEx_large_buffer(
 	return true;
 }
 
+static bool enum_services(struct torture_context *tctx,
+			  struct dcerpc_binding_handle *b,
+			  struct policy_handle *h,
+			  struct ENUM_SERVICE_STATUSW **_services,
+			  uint32_t *_num_services)
+{
+	struct svcctl_EnumServicesStatusW r = {};
+	struct ENUM_SERVICE_STATUSW *services = NULL;
+	struct ndr_pull *ndr = NULL;
+	uint8_t *buffer = NULL;
+	DATA_BLOB blob = {};
+	uint32_t resume_handle = 0;
+	uint32_t needed = 0;
+	uint32_t num_services = 0;
+	enum ndr_err_code ndr_err;
+	NTSTATUS status;
+
+	r.in.handle = h;
+	r.in.type = SERVICE_TYPE_WIN32;
+	r.in.state = SERVICE_STATE_ALL;
+	r.in.offered = 0;
+	r.in.resume_handle = &resume_handle;
+	r.out.service = NULL;
+	r.out.resume_handle = &resume_handle;
+	r.out.services_returned = &num_services;
+	r.out.needed = &needed;
+
+	status = dcerpc_svcctl_EnumServicesStatusW_r(b, tctx, &r);
+	torture_assert_ntstatus_ok(tctx, status, "EnumServicesStatusW failed");
+	torture_assert_werr_equal(tctx,
+				  r.out.result,
+				  WERR_MORE_DATA,
+				  "EnumServicesStatusW failed");
+
+	buffer = talloc_array(tctx, uint8_t, needed);
+	torture_assert_not_null(tctx, buffer, "talloc_array failed");
+
+	r.in.offered = needed;
+	r.out.service = buffer;
+
+	status = dcerpc_svcctl_EnumServicesStatusW_r(b, tctx, &r);
+	torture_assert_ntstatus_ok(tctx, status, "EnumServicesStatusW failed");
+	torture_assert_werr_ok(tctx,
+			       r.out.result,
+			       "EnumServicesStatusW failed");
+
+	blob = data_blob_const(buffer, needed);
+	ndr = ndr_pull_init_blob(&blob, tctx);
+	torture_assert_not_null(tctx, ndr, "ndr_pull_init_blob failed");
+
+	services = talloc_array(tctx,
+				struct ENUM_SERVICE_STATUSW,
+				num_services);
+	torture_assert_not_null(tctx, services, "talloc_array failed");
+
+	ndr_err = ndr_pull_ENUM_SERVICE_STATUSW_array(ndr,
+						      num_services,
+						      services);
+	torture_assert_ndr_success(tctx,
+				   ndr_err,
+				   "ndr_pull_ENUM_SERVICE_STATUSW failed");
+
+	TALLOC_FREE(ndr);
+	TALLOC_FREE(buffer);
+
+	*_services = services;
+	*_num_services = num_services;
+	return true;
+}
+
+static bool test_EnumServicesStatus_status(struct torture_context *tctx,
+					   struct dcerpc_pipe *p)
+{
+	struct dcerpc_binding_handle *b = p->binding_handle;
+	struct policy_handle h = {};
+	struct ENUM_SERVICE_STATUSW *services = NULL;
+	uint32_t num_services = 0;
+	uint32_t i;
+	bool ok;
+
+	ok = test_OpenSCManager(b, tctx, &h);
+	if (!ok) {
+		return false;
+	}
+
+	ok = enum_services(tctx, b, &h, &services, &num_services);
+	if (!ok) {
+		return false;
+	}
+
+	for (i = 0; i < num_services; i++) {
+		struct ENUM_SERVICE_STATUSW *svc = &services[i];
+		struct svcctl_QueryServiceStatus q = {};
+		struct SERVICE_STATUS st = {};
+		struct policy_handle s = {};
+		NTSTATUS status;
+
+		torture_comment(tctx, "Service %s\n", svc->service_name);
+
+		ok = test_OpenService(b, tctx, &h, svc->service_name, &s);
+		if (!ok) {
+			return false;
+		}
+
+		q.in.handle = &s;
+		q.out.service_status = &st;
+
+		status = dcerpc_svcctl_QueryServiceStatus_r(b, tctx, &q);
+		torture_assert_ntstatus_ok(tctx,
+					   status,
+					   "QueryServiceStatus failed");
+
+		/*
+		 * A service whose status can't be queried must be
+		 * listed with a zeroed status
+		 */
+		if (!W_ERROR_IS_OK(q.out.result)) {
+			st = (struct SERVICE_STATUS){};
+		}
+
+		torture_assert_int_equal(tctx,
+					 svc->status.type,
+					 st.type,
+					 "Wrong type");
+		torture_assert_int_equal(tctx,
+					 svc->status.state,
+					 st.state,
+					 "Wrong state");
+		torture_assert_int_equal(tctx,
+					 svc->status.controls_accepted,
+					 st.controls_accepted,
+					 "Wrong controls_accepted");
+		torture_assert_werr_equal(tctx,
+					  svc->status.win32_exit_code,
+					  st.win32_exit_code,
+					  "Wrong win32_exit_code");
+		torture_assert_int_equal(tctx,
+					 svc->status.service_exit_code,
+					 st.service_exit_code,
+					 "Wrong service_exit_code");
+		torture_assert_int_equal(tctx,
+					 svc->status.check_point,
+					 st.check_point,
+					 "Wrong check_point");
+		torture_assert_int_equal(tctx,
+					 svc->status.wait_hint,
+					 st.wait_hint,
+					 "Wrong wait_hint");
+
+		ok = test_CloseServiceHandle(b, tctx, &s);
+		if (!ok) {
+			return false;
+		}
+	}
+
+	TALLOC_FREE(services);
+
+	ok = test_CloseServiceHandle(b, tctx, &h);
+	if (!ok) {
+		return false;
+	}
+
+	return true;
+}
+
 static bool test_QueryServiceConfigW(struct torture_context *tctx,
 				     struct dcerpc_pipe *p)
 {
@@ -914,6 +1079,9 @@ struct torture_suite *torture_rpc_svcctl(TALLOC_CTX *mem_ctx)
 				   test_SCManager);
 	torture_rpc_tcase_add_test(tcase, "EnumServicesStatus",
 				   test_EnumServicesStatus);
+	torture_rpc_tcase_add_test(tcase,
+				   "EnumServicesStatus_status",
+				   test_EnumServicesStatus_status);
 	torture_rpc_tcase_add_test(tcase, "EnumDependentServicesW",
 				   test_EnumDependentServicesW);
 	torture_rpc_tcase_add_test(tcase, "QueryServiceStatus",
