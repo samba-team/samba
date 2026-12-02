@@ -409,6 +409,10 @@ bld.SAMBA_LIBRARY('ndr-krb5pac',
     vnum='0.0.1'
     )
 
+# netsamlogoncache_entry is stored in netsamlogon_cache.tdb,
+# see librpc/ndr/ndr_abi.h
+bld.SAMBA_NDR_ABI('krb5pac', deps='ndr-krb5pac')
+
 bld.SAMBA_SUBSYSTEM('NDR_KRB5CCACHE',
     source='gen_ndr/ndr_krb5ccache.c',
     deps='ndr NDR_SECURITY ndr-standard asn1util'

@@ -257,7 +257,13 @@ interface krb5pac
 	} PAC_Validate;
 
 	/* used for samba3 netsamlogon cache */
-	typedef [public] struct {
+	/*
+	 * netsamlogoncache_entry is stored in netsamlogon_cache.tdb,
+	 * which survives restarts and upgrades, so the NDR wire format
+	 * is protected by librpc/ABI/krb5pac.ndrabi,
+	 * see librpc/ndr/ndr_abi.h
+	 */
+	typedef [public,ndr_abi] struct {
 		time_t timestamp;
 		netr_SamInfo3 info3;
 	} netsamlogoncache_entry;
