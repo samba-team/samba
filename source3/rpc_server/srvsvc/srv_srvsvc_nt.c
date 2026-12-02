@@ -2985,9 +2985,7 @@ static int enum_file_close_fn(struct file_id id,
 					&blob);
 	}
 
-	if (!NT_STATUS_IS_OK(status)) {
-		state->r->out.result = ntstatus_to_werror(status);
-	}
+	state->r->out.result = ntstatus_to_werror(status);
 
 	return 0;
 }
