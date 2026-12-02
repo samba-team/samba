@@ -23,8 +23,9 @@ say what was skipped. Don't reformat code the change doesn't touch.
 - Integers: `[u]int{8,16,32,64}_t`, printed with `PRIu32` etc. (not for
   `uid_t`/`gid_t`).
 - `struct x { ... };`, no `typedef struct { ... } x_t;`.
-- Every pointer declared `= NULL`, even when assigned right after; structs
-  `= {}` (never `{0}`) or designated initializers.
+- Every pointer declared is initialized (`= NULL` if there is no other
+  desired initial value), even when assigned right after; structs `=
+  {}` (never `{0}`) or designated initializers.
 - Always braces, also around single statements.
 - No function calls as arguments, no assignment in conditions. Exceptions:
   iterator loops (`while ((opt = poptGetNextOpt(pc)) != -1)`), arguments
