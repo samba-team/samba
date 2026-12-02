@@ -19,6 +19,7 @@
 #
 
 from samba.tests.samba_tool.base import SambaToolCmdTest
+from samba import _glue
 import os
 import shutil
 
@@ -47,7 +48,7 @@ class ProvisionUserPasswordTestCase(SambaToolCmdTest):
             "--option=\"password hash userPassword " +
             "schemes=CryptSHA256 CryptSHA512\" " +
             ("--targetdir=\"%s\" " % self.tempsambadir) +
-            "--use-ntvfs"
+            "--use-ntvfs "
         )
         if machinepass:
             command += ("--machinepass=\"%s\"" % machinepass)
@@ -59,8 +60,25 @@ class ProvisionUserPasswordTestCase(SambaToolCmdTest):
         self.assertEqual(0, result)
 
     def test_length(self):
-        (result, out, err) = self.provision(machinepass="FooBar123" + ("a"*1024))
+        machinepass = "FooBar123" + ("a" * 1024)
+
+        # Not every crypt() limits the passphrase length (seen on
+        # Rocky Linux 8). Ask crypt() directly instead of guessing
+        # from the provision result.
+        rejected = False
+        for setting in ["$5$saltsalt", "$6$saltsalt"]:
+            try:
+                _glue.crypt(machinepass, setting)
+            except ValueError:
+                rejected = True
+        if not rejected:
+            self.skipTest("crypt() accepts passwords longer than "
+                          "CRYPT_MAX_PASSPHRASE_SIZE on this platform")
+
+        (result, out, err) = self.provision(machinepass=machinepass)
         self.assertNotEqual(0, result)
+        self.assertIn("Password exceeds maximum length allowed for "
+                      "crypt() hashing", err)
 
     def tearDown(self):
         super().tearDown()
