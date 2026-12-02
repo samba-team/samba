@@ -1650,16 +1650,54 @@ int dsdb_get_expected_new_values(TALLOC_CTX *mem_ctx,
 		talloc_free(_el);
 		return LDB_ERR_OPERATIONS_ERROR;
 	}
-	_el->num_values = val_count;
+	_el->num_values = 0;
 
 	v = _el->values;
 
 	for (i = 0; i < msg->num_elements; i++) {
 		if (ldb_attr_cmp(msg->elements[i].name, attr_name) == 0) {
 			const struct ldb_message_element *tmp_el = &msg->elements[i];
-			if ((operation == LDB_MODIFY) &&
-			    (LDB_FLAG_MOD_TYPE(tmp_el->flags)
-						== LDB_FLAG_MOD_DELETE)) {
+			unsigned int mod_type =
+				LDB_FLAG_MOD_TYPE(tmp_el->flags);
+
+			/* A replace wipes all previous operations */
+			if (operation == LDB_MODIFY &&
+			    mod_type == LDB_FLAG_MOD_REPLACE)
+			{
+				v = _el->values;
+				memcpy(v,
+				       tmp_el->values,
+				       tmp_el->num_values * sizeof(*v));
+				v += tmp_el->num_values;
+				_el->num_values = tmp_el->num_values;
+				continue;
+			}
+
+			/*
+			 * Unconstrained delete wipes all values, even
+			 * those previous to us in this modify
+			 */
+			if (operation == LDB_MODIFY &&
+			    mod_type == LDB_FLAG_MOD_DELETE &&
+			    tmp_el->num_values == 0)
+			{
+				v = _el->values;
+				_el->num_values = 0;
+				continue;
+			}
+
+			/*
+			 * We can't really know what this was
+			 * deleting, it could delete something in the
+			 * adds/replaces before us, or what was in the
+			 * DB, leave the values we have already added.
+			 *
+			 * This is unsafe, but we can't do anything
+			 * better with the information we have.
+			 */
+			if (operation == LDB_MODIFY &&
+			    mod_type == LDB_FLAG_MOD_DELETE)
+			{
 				continue;
 			}
 			if (tmp_el->values == NULL || tmp_el->num_values == 0) {
@@ -1669,6 +1707,7 @@ int dsdb_get_expected_new_values(TALLOC_CTX *mem_ctx,
 			       tmp_el->values,
 			       tmp_el->num_values * sizeof(*v));
 			v += tmp_el->num_values;
+			_el->num_values += tmp_el->num_values;
 		}
 	}
 
