@@ -126,7 +126,7 @@ def options(opt):
     opt.add_option('--with-kernel-keyring',
                   help=('Enable kernel keyring support for credential storage ' +
                         '(default if keyutils libraries are available)'),
-                  action='store_true', dest='enable_keyring')
+                  action='store_true', dest='enable_keyring', default=None)
     opt.add_option('--without-kernel-keyring',
                   help=('Disable kernel keyring support for credential storage'),
                   action='store_false', dest='enable_keyring')
