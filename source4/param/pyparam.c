@@ -350,6 +350,9 @@ static PyObject *py_lp_dump_a_parameter(PyObject *self, PyObject *args)
 		service = lpcfg_service(lp_ctx, section_name);
 		if (service == NULL) {
 			PyErr_Format(PyExc_RuntimeError, "Unknown section %s", section_name);
+			if (f != stdout) {
+				fclose(f);
+			}
 			return NULL;
 		}
 	} else {
