@@ -308,6 +308,8 @@ sub setup_nt4_dc
 
 	fss: sequence timeout = 1
 	check parent directory delete on close = yes
+
+	svcctl list = selftest-rcinit
 ";
 
 	if (defined($more_conf)) {
