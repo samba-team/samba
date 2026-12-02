@@ -27,6 +27,7 @@ import struct
 import socket
 import select
 import time
+import random
 from samba.dcerpc import dns, nbt
 from samba.tests import TestCase
 
@@ -349,3 +350,147 @@ class TestNbtPackets(TestDnsPacketBase):
         name = self._make_long_name(273, NBT_NAME)
         self._test_query(name,
                          expected_rcode={None, nbt.NBT_RCODE_FMT})
+
+
+class TestWinsPackets(TestDnsPacketBase):
+    """Requests that nbtd hands straight to the WINS server.
+
+    Name release and multi-homed registration requests do not pass
+    through nbtd_request_defense(), so the WINS server has to check the
+    additional record itself before it uses it as a NetBIOS resource
+    record.
+    """
+    server = (SERVER, 137)
+    qtype = 0x20  # NBT_QTYPE_NETBIOS
+
+    OPCODE_QUERY = 0x0
+    OPCODE_REGISTER = 0x5
+    OPCODE_RELEASE = 0x6
+    OPCODE_WACK = 0x7
+    OPCODE_MULTI_HOME_REG = 0xf
+    QTYPE_NULL = 0x000a
+
+    # Decoded as opaque data unless the record type is NBT_QTYPE_NETBIOS.
+    OPAQUE_RDATA = b'\x00' * 8 + b'\x41' * 8
+
+    def _wins_packet(self, opcode, rr_type=None, rdata=b'',
+                     name=b'winspacket'):
+        name = b'\x20' + encode_netbios_bytes(name) + b'\x00'
+        arcount = 0 if rr_type is None else 1
+        packet = struct.pack('!6H',
+                             next(self.msg_id),
+                             (opcode << 11) | 0x0100,
+                             1,            # one question
+                             0x0000,       # no answers
+                             0x0000,       # no records
+                             arcount)
+        packet += name + struct.pack('!HH', self.qtype, 0x0001)
+        if rr_type is not None:
+            packet += name + struct.pack('!HHIH',
+                                         rr_type,
+                                         0x0001,       # class IN-ternet
+                                         300,          # ttl
+                                         len(rdata))
+            packet += rdata
+        return packet
+
+    def _collect_replies(self, s, seconds, stop_at=None):
+        """The (opcode, rcode), by transaction id, of the last reply
+        from the server for each id that arrives on *s* within
+        *seconds*. Stops early once a reply with the id *stop_at* has
+        arrived that is not a WACK."""
+        replies = {}
+        wack = (self.OPCODE_WACK, nbt.NBT_RCODE_OK)
+        end = time.time() + seconds
+        while replies.get(stop_at, wack)[0] == self.OPCODE_WACK:
+            remaining = end - time.time()
+            if remaining <= 0:
+                break
+            r, _, _ = select.select([s], [], [], remaining)
+            if r != [s]:
+                break
+            data, addr = s.recvfrom(4096)
+            if addr != self.server or len(data) < 12:
+                continue
+            reply_id, flags = struct.unpack('!HH', data[:4])
+            if not flags & 0x8000:
+                continue
+            replies[reply_id] = ((flags >> 11) & 0xf, flags & 0xf)
+        return replies
+
+    def _wins_exchange(self, packet):
+        (packet_id,) = struct.unpack('!H', packet[:2])
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        s.sendto(packet, self.server)
+        replies = self._collect_replies(s, TIMEOUT, stop_at=packet_id)
+        s.close()
+        return replies.get(packet_id)
+
+    def _test_ignored(self, packet):
+        # Send the packet and, directly behind it from the same socket,
+        # an ordinary query. The packet must not be answered and the
+        # query must be. In the runs this was written against, a query
+        # queued behind a packet that crashed the nbt task was never
+        # answered, even when the task was restarted at once. The test
+        # relies on that; it cannot prove the order of processing.
+        query = self.construct_query(
+            [[encode_netbios_bytes(b'nxdomain'), b'nxdomain']])
+        (packet_id,) = struct.unpack('!H', packet[:2])
+        (query_id,) = struct.unpack('!H', query[:2])
+
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        self.addCleanup(s.close)
+        s.sendto(packet, self.server)
+        s.sendto(query, self.server)
+        replies = self._collect_replies(s, 2 * TIMEOUT)
+
+        self.assertNotIn(packet_id, replies,
+                         "an answer was not expected "
+                         "(opcode, rcode: %s)" % (replies.get(packet_id),))
+        self.assertEqual(replies.get(query_id),
+                         (self.OPCODE_QUERY, nbt.NBT_RCODE_NAM),
+                         "the query sent behind the packet was not "
+                         "answered")
+
+    def _own_netbios_rdata(self):
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        s.connect(self.server)
+        address = s.getsockname()[0]
+        s.close()
+        return struct.pack('!H', 0x0000) + socket.inet_aton(address)
+
+    def test_release_without_additional_record(self):
+        self._test_ignored(self._wins_packet(self.OPCODE_RELEASE))
+
+    def test_release_with_non_netbios_record(self):
+        self._test_ignored(self._wins_packet(self.OPCODE_RELEASE,
+                                             self.QTYPE_NULL,
+                                             self.OPAQUE_RDATA))
+
+    def test_multi_homed_registration_with_non_netbios_record(self):
+        self._test_ignored(self._wins_packet(self.OPCODE_MULTI_HOME_REG,
+                                             self.QTYPE_NULL,
+                                             self.OPAQUE_RDATA))
+
+    def test_multi_homed_registration_with_short_netbios_record(self):
+        # shorter than one 6 byte address entry
+        self._test_ignored(self._wins_packet(self.OPCODE_MULTI_HOME_REG,
+                                             self.qtype,
+                                             b'\x00' * 3))
+
+    def test_valid_multi_homed_registration_and_release(self):
+        name = b'winspkt%07d' % random.randint(0, 9999999)
+        rdata = self._own_netbios_rdata()
+        registered = self._wins_exchange(
+            self._wins_packet(self.OPCODE_MULTI_HOME_REG, self.qtype,
+                              rdata, name))
+        # release in any case, so that a failure leaves no name behind
+        released = self._wins_exchange(
+            self._wins_packet(self.OPCODE_RELEASE, self.qtype,
+                              rdata, name))
+        # both kinds of registration are answered with a registration
+        # response; a WACK alone would not be an answer
+        self.assertEqual(registered,
+                         (self.OPCODE_REGISTER, nbt.NBT_RCODE_OK))
+        self.assertEqual(released,
+                         (self.OPCODE_RELEASE, nbt.NBT_RCODE_OK))
