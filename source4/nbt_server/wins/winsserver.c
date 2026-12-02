@@ -478,9 +478,21 @@ static void nbtd_winsserver_register(struct nbt_name_socket *nbtsock,
 	name = &packet->questions[0].name;
 	additional = packet->additional;
 
+	/*
+	 * rdata is a union that is decoded according to rr_type, so
+	 * rdata.netbios is only valid for a NetBIOS resource record.
+	 * It carries length/6 address entries, so anything shorter than
+	 * 6 bytes has no addresses[0].
+	 */
 	NBTD_ASSERT_PACKET(packet,
 			   src,
-			   additional[0].rdata.netbios.length > 0);
+			   additional[0].rr_type == NBT_QTYPE_NETBIOS);
+	NBTD_ASSERT_PACKET(packet,
+			   src,
+			   additional[0].rr_class == NBT_QCLASS_IP);
+	NBTD_ASSERT_PACKET(packet,
+			   src,
+			   additional[0].rdata.netbios.length >= 6);
 
 	addresses = additional[0].rdata.netbios.addresses;
 
@@ -899,6 +911,19 @@ static void nbtd_winsserver_release(struct nbt_name_socket *nbtsock,
 	uint8_t ret;
 
 	NBTD_ASSERT_PACKET(packet, src, packet->qdcount > 0);
+
+	/*
+	 * nbtd_name_release_reply() copies additional[0].ttl and
+	 * additional[0].rdata into a NetBIOS answer record, so the
+	 * request must carry a NetBIOS resource record.
+	 */
+	NBTD_ASSERT_PACKET(packet, src, packet->arcount > 0);
+	NBTD_ASSERT_PACKET(packet,
+			   src,
+			   packet->additional[0].rr_type == NBT_QTYPE_NETBIOS);
+	NBTD_ASSERT_PACKET(packet,
+			   src,
+			   packet->additional[0].rr_class == NBT_QCLASS_IP);
 
 	name = &packet->questions[0].name;
 
