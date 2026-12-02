@@ -448,12 +448,14 @@ static int enumerate_status(TALLOC_CTX *ctx,
 	int i;
 	struct ENUM_SERVICE_STATUSW *st;
 	const char *display_name;
+	WERROR werr;
 
 	/* just count */
 	while ( svcctl_ops[num_services].name )
 		num_services++;
 
-	if ( !(st = talloc_array( ctx, struct ENUM_SERVICE_STATUSW, num_services )) ) {
+	st = talloc_zero_array(ctx, struct ENUM_SERVICE_STATUSW, num_services);
+	if (st == NULL) {
 		DEBUG(0,("enumerate_status: talloc() failed!\n"));
 		return -1;
 	}
@@ -467,7 +469,15 @@ static int enumerate_status(TALLOC_CTX *ctx,
 						      svcctl_ops[i].name);
 		st[i].display_name = talloc_strdup(st, display_name ? display_name : "");
 
-		svcctl_ops[i].ops->service_status( svcctl_ops[i].name, &st[i].status );
+		werr = svcctl_ops[i].ops->service_status(svcctl_ops[i].name,
+							 &st[i].status);
+		if (!W_ERROR_IS_OK(werr)) {
+			/*
+			 * rcinit_status() fails without touching the
+			 * status, don't send whatever is left in it
+			 */
+			st[i].status = (struct SERVICE_STATUS){};
+		}
 	}
 
 	*status = st;
