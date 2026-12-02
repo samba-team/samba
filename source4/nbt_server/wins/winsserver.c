@@ -445,8 +445,12 @@ static void wins_register_wack(struct nbt_name_socket *nbtsock,
 	return;
 
 failed:
-	talloc_free(s);
+	/*
+	 * packet and rec may already be children of s (talloc_steal above),
+	 * so the reply has to be sent before s is freed.
+	 */
 	nbtd_name_registration_reply(nbtsock, packet, src, NBT_RCODE_SVR);
+	TALLOC_FREE(s);
 }
 
 /*
