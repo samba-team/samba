@@ -374,8 +374,8 @@ class TestWinsPackets(TestDnsPacketBase):
     OPAQUE_RDATA = b'\x00' * 8 + b'\x41' * 8
 
     def _wins_packet(self, opcode, rr_type=None, rdata=b'',
-                     name=b'winspacket'):
-        name = b'\x20' + encode_netbios_bytes(name) + b'\x00'
+                     name=b'winspacket', scope=b''):
+        name = b'\x20' + encode_netbios_bytes(name) + scope + b'\x00'
         arcount = 0 if rr_type is None else 1
         packet = struct.pack('!6H',
                              next(self.msg_id),
@@ -494,3 +494,34 @@ class TestWinsPackets(TestDnsPacketBase):
                          (self.OPCODE_REGISTER, nbt.NBT_RCODE_OK))
         self.assertEqual(released,
                          (self.OPCODE_RELEASE, nbt.NBT_RCODE_OK))
+
+    def test_registration_when_challenge_cannot_be_sent(self):
+        # A scope label that is a single dot is accepted when a name
+        # is pulled from a packet but refused when it is pushed.
+        # Registering such a name a second time with another address
+        # makes the WINS server set up a challenge to the first
+        # address, and setting it up fails. Neither request can be
+        # answered, and the server has to carry on.
+        #
+        # The first registration uses our own address, because the
+        # server only accepts a release from an address the record
+        # holds.
+        name = b'winsdot%07d' % random.randint(0, 9999999)
+        scope = b'\x01.'
+        first = self._own_netbios_rdata()
+        second = struct.pack('!H', 0x0000) + socket.inet_aton('192.0.2.2')
+
+        def release():
+            # best effort; no reply can be sent for this name
+            self._wins_exchange(
+                self._wins_packet(self.OPCODE_RELEASE, self.qtype,
+                                  first, name, scope))
+        self.addCleanup(release)
+
+        registered = self._wins_exchange(
+            self._wins_packet(self.OPCODE_REGISTER, self.qtype,
+                              first, name, scope))
+        self.assertIsNone(registered)
+        self._test_ignored(
+            self._wins_packet(self.OPCODE_REGISTER, self.qtype,
+                              second, name, scope))
