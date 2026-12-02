@@ -993,6 +993,7 @@ static bool do_ringbuflog(struct tevent_context *ev_ctx,
 	/* Send a message and register our interest in a reply */
 
 	if (!send_message(msg_ctx, pid, MSG_REQ_RINGBUF_LOG, NULL, 0)) {
+		messaging_deregister(msg_ctx, MSG_RINGBUF_LOG, NULL);
 		return false;
 	}
 
@@ -1073,8 +1074,10 @@ static bool do_num_children(struct tevent_context *ev_ctx,
 
 	/* Send a message and register our interest in a reply */
 
-	if (!send_message(msg_ctx, pid, MSG_SMB_TELL_NUM_CHILDREN, NULL, 0))
+	if (!send_message(msg_ctx, pid, MSG_SMB_TELL_NUM_CHILDREN, NULL, 0)) {
+		messaging_deregister(msg_ctx, MSG_SMB_NUM_CHILDREN, NULL);
 		return false;
+	}
 
 	wait_replies(ev_ctx, msg_ctx, procid_to_pid(&pid) == 0);
 
@@ -1255,6 +1258,7 @@ static bool do_winbind_onlinestatus(struct tevent_context *ev_ctx,
 			   print_pid_string_cb);
 
 	if (!send_message(msg_ctx, pid, MSG_WINBIND_ONLINESTATUS, NULL, 0)) {
+		messaging_deregister(msg_ctx, MSG_WINBIND_ONLINESTATUS, NULL);
 		return False;
 	}
 
@@ -1295,6 +1299,9 @@ static bool do_winbind_dump_domain_list(struct tevent_context *ev_ctx,
 	if (!send_message(msg_ctx, pid, MSG_WINBIND_DUMP_DOMAIN_LIST,
 			  domain, domain_len))
 	{
+		messaging_deregister(msg_ctx,
+				     MSG_WINBIND_DUMP_DOMAIN_LIST,
+				     NULL);
 		return false;
 	}
 
@@ -1356,6 +1363,9 @@ static bool do_winbind_validate_cache(struct tevent_context *ev_ctx,
 
 	if (!send_message(msg_ctx, pid, MSG_WINBIND_VALIDATE_CACHE, &myid,
 			  sizeof(myid))) {
+		messaging_deregister(msg_ctx,
+				     MSG_WINBIND_VALIDATE_CACHE,
+				     NULL);
 		return False;
 	}
 
