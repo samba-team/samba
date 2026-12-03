@@ -1764,6 +1764,8 @@ plantestsuite("samba3.blackbox.winbind_ignore_domain", "ad_member_idmap_ad:local
 planpythontestsuite("nt4_dc:local", "samba.tests.blackbox.durable_file_id",
                     name="samba3.blackbox.durable_file_id")
 
+planpythontestsuite("nt4_dc:local", "samba.tests.nmbd_browse")
+
 plantestsuite("samba3.blackbox.durable_v2_delay", "simpleserver:local",
               [os.path.join(samba3srcdir, "script/tests/test_durable_handle_reconnect.sh")])
 
