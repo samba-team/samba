@@ -26,8 +26,8 @@ from functools import partial
 
 import ldb
 
-from samba import generate_random_password, ntstatus
-from samba.dcerpc import netlogon, security
+from samba import credentials, generate_random_password, gensec, ntstatus
+from samba.dcerpc import misc, netlogon, security
 from samba.hresult import HRES_SEC_E_LOGON_DENIED
 
 import samba.tests.krb5.kcrypto as kcrypto
@@ -99,6 +99,30 @@ class ProtectedUsersTests(KDCBaseTest):
                                      opts=opts,
                                      use_cache=cached)
 
+    def get_ntlm_allowed_creds(self,
+                        allow_missing_password=False,
+                        allow_missing_keys=True):
+        c = self._get_krb5_creds(prefix='NTLM_ALLOWED',
+                                 allow_missing_password=allow_missing_password,
+                                 allow_missing_keys=allow_missing_keys)
+        c.set_gensec_features(c.get_gensec_features() | gensec.FEATURE_SEAL)
+        c.set_kerberos_state(credentials.DONT_USE_KERBEROS)
+        c.set_workstation(c.get_username().rstrip('$'))
+        c.set_secure_channel_type(misc.SEC_CHAN_WKSTA)
+        return c
+
+    def get_ntlm_not_allowed_creds(self,
+                        allow_missing_password=False,
+                        allow_missing_keys=True):
+        c = self._get_krb5_creds(prefix='NTLM_NOT_ALLOWED',
+                                 allow_missing_password=allow_missing_password,
+                                 allow_missing_keys=allow_missing_keys)
+        c.set_gensec_features(c.get_gensec_features() | gensec.FEATURE_SEAL)
+        c.set_kerberos_state(credentials.DONT_USE_KERBEROS)
+        c.set_workstation(c.get_username().rstrip('$'))
+        c.set_secure_channel_type(misc.SEC_CHAN_WKSTA)
+        return c
+
     # Test NTLM authentication with a normal account. Authentication should
     # succeed.
     def test_ntlm_not_protected(self):
@@ -117,6 +141,42 @@ class ProtectedUsersTests(KDCBaseTest):
 
         self._connect(client_creds, simple_bind=False,
                       expect_error=f'{HRES_SEC_E_LOGON_DENIED:08X}')
+
+    # Test NTLM authentication with an account configured to allow NTLM
+    # authentication. Authentication should succeed.
+    def test_ntlm_allowed(self):
+        mach_creds = self.get_ntlm_allowed_creds()
+        hostname = mach_creds.get_username()
+
+        samdb = self.get_samdb()
+        res = samdb.search(base=samdb.get_default_basedn(),
+                               expression=(f'(|(sAMAccountName={hostname})'
+                                           f'(dNSHostName={hostname}))'),
+                               scope=ldb.SCOPE_SUBTREE,
+                           attrs=['objectSid'])
+
+        sid = samdb.schema_format_value('objectSID', res[0].get('objectSid', idx=0)).decode()
+        mach_creds.set_sid(sid)
+
+        self._connect(mach_creds, simple_bind=False)
+
+    # Test NTLM authentication with an account configured not to allow NTLM
+    # authentication. Authentication succeeds regardless.
+    def test_ntlm_not_allowed(self):
+        mach_creds = self.get_ntlm_not_allowed_creds()
+        hostname = mach_creds.get_username()
+
+        samdb = self.get_samdb()
+        res = samdb.search(base=samdb.get_default_basedn(),
+                               expression=(f'(|(sAMAccountName={hostname})'
+                                           f'(dNSHostName={hostname}))'),
+                               scope=ldb.SCOPE_SUBTREE,
+                           attrs=['objectSid'])
+
+        sid = samdb.schema_format_value('objectSID', res[0].get('objectSid', idx=0)).decode()
+        mach_creds.set_sid(sid)
+
+        self._connect(mach_creds, simple_bind=False)
 
     # Test that the Protected Users restrictions still apply when the user is a
     # member of a group that is itself a member of Protected Users.
@@ -174,6 +234,28 @@ class ProtectedUsersTests(KDCBaseTest):
             logon_type=netlogon.NetlogonInteractiveInformation,
             expect_error=ntstatus.NT_STATUS_ACCOUNT_RESTRICTION)
 
+    # Test interactive SamLogon with an account configured to allow NTLM
+    # authentication.
+    def test_samlogon_interactive_allowed(self):
+        client_creds = self._get_creds(protected=False,
+                                       ntlm=True)
+        mach_creds = self.get_ntlm_allowed_creds()
+        self._test_samlogon(creds=client_creds,
+                            logon_type=netlogon.NetlogonInteractiveInformation,
+                            domain_joined_mach_creds=mach_creds)
+
+    # Test interactive SamLogon with an account configured not to allow NTLM
+    # authentication.
+    def test_samlogon_interactive_not_allowed(self):
+        client_creds = self._get_creds(protected=False,
+                                       ntlm=True)
+        mach_creds = self.get_ntlm_not_allowed_creds()
+        self._test_samlogon(
+            creds=client_creds,
+            logon_type=netlogon.NetlogonInteractiveInformation,
+            expect_error=ntstatus.NT_STATUS_ACCOUNT_RESTRICTION,
+            domain_joined_mach_creds=mach_creds)
+
     # Test network SamLogon with an unprotected account.
     def test_samlogon_network_not_protected(self):
         client_creds = self._get_creds(protected=False,
@@ -189,6 +271,28 @@ class ProtectedUsersTests(KDCBaseTest):
             creds=client_creds,
             logon_type=netlogon.NetlogonNetworkInformation,
             expect_error=ntstatus.NT_STATUS_ACCOUNT_RESTRICTION)
+
+    # Test network SamLogon with an account configured to allow NTLM
+    # authentication.
+    def test_samlogon_network_allowed(self):
+        client_creds = self._get_creds(protected=False,
+                                       ntlm=True)
+        mach_creds = self.get_ntlm_allowed_creds()
+        self._test_samlogon(creds=client_creds,
+                            logon_type=netlogon.NetlogonNetworkInformation,
+                            domain_joined_mach_creds=mach_creds)
+
+    # Test network SamLogon with an account configured not to allow NTLM
+    # authentication.
+    def test_samlogon_network_not_allowed(self):
+        client_creds = self._get_creds(protected=False,
+                                       ntlm=True)
+        mach_creds = self.get_ntlm_not_allowed_creds()
+        self._test_samlogon(
+            creds=client_creds,
+            logon_type=netlogon.NetlogonNetworkInformation,
+            expect_error=ntstatus.NT_STATUS_ACCOUNT_RESTRICTION,
+                            domain_joined_mach_creds=mach_creds)
 
     # Test that changing the password of an account in the Protected Users
     # group still generates an NT hash.

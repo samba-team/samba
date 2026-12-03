@@ -1003,6 +1003,40 @@ sub provision_raw_step2($$$)
 		return undef;
 	}
 
+	my $test_ntlm_account = "testntlmallowed";
+	$samba_tool_cmd = ${cmd_env};
+	$samba_tool_cmd .= Samba::bindir_path($self, "samba-tool")
+	    . " computer add --configfile=$ctx->{smb_conf} '$test_ntlm_account'";
+	unless (system($samba_tool_cmd) == 0) {
+		warn("Unable to add ntlm account: \n$samba_tool_cmd\n");
+		return undef;
+	}
+
+	$samba_tool_cmd = ${cmd_env};
+	$samba_tool_cmd .= Samba::bindir_path($self, "samba-tool")
+	    . " user setpassword --configfile=$ctx->{smb_conf} --newpassword=$ctx->{password} '$test_ntlm_account\$'";
+	unless (system($samba_tool_cmd) == 0) {
+		warn("Unable to set ntlm account password: \n$samba_tool_cmd\n");
+		return undef;
+	}
+
+	my $test_no_ntlm_account = "testntlmbanned";
+	$samba_tool_cmd = ${cmd_env};
+	$samba_tool_cmd .= Samba::bindir_path($self, "samba-tool")
+	    . " computer add --configfile=$ctx->{smb_conf} '$test_no_ntlm_account'";
+	unless (system($samba_tool_cmd) == 0) {
+		warn("Unable to add no ntlm account: \n$samba_tool_cmd\n");
+		return undef;
+	}
+
+	$samba_tool_cmd = ${cmd_env};
+	$samba_tool_cmd .= Samba::bindir_path($self, "samba-tool")
+	    . " user setpassword --configfile=$ctx->{smb_conf} --newpassword=$ctx->{password} '$test_no_ntlm_account\$'";
+	unless (system($samba_tool_cmd) == 0) {
+		warn("Unable to set no ntlm account password: \n$samba_tool_cmd\n");
+		return undef;
+	}
+
 	my $srv_account = "srv_account";
 	$samba_tool_cmd = ${cmd_env};
 	$samba_tool_cmd .= Samba::bindir_path($self, "samba-tool")

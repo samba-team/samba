@@ -1351,6 +1351,10 @@ krb5_environ = {
     'CA_PRIVATE_KEY': ca_private_key_path,
     'CA_PASS': ca_pass,
     'USING_EMBEDDED_HEIMDAL' : embedded_heimdal,
+    'NTLM_ALLOWED_USERNAME': 'testntlmallowed$',
+    'NTLM_ALLOWED_PASSWORD': '$DC_PASSWORD',
+    'NTLM_NOT_ALLOWED_USERNAME': 'testntlmbanned$',
+    'NTLM_NOT_ALLOWED_PASSWORD': '$DC_PASSWORD',
 }
 planoldpythontestsuite("none", "samba.tests.krb5.kcrypto")
 planoldpythontestsuite("none", "samba.tests.krb5.claims_in_pac")
