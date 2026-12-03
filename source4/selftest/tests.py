@@ -66,7 +66,7 @@ def planoldpythontestsuite(env, module, name=None, extra_path=None, environ=None
     py_path = list(extra_path)
     if py_path:
         environ["PYTHONPATH"] = ":".join(["$PYTHONPATH"] + py_path)
-    args = ["%s=%s" % item for item in environ.items()]
+    args = ['{}="{}"'.format(*item) for item in environ.items()]
     args += [subunitrun, "$LISTOPT", "$LOADLIST", module]
     args += extra_args
     if name is None:
