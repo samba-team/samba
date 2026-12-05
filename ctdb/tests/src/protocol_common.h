@@ -30,6 +30,14 @@
 
 #include "tests/src/protocol_common_basic.h"
 
+/*
+ * Test data is small, so asserting a maximum length is safe.  It
+ * tells static analysers that lengths are small.  Otherwise, Coverity
+ * assumes that a TDB_DATA can be as long as UINT32_MAX (see
+ * ctdb_tdb_data_len()), so a structure can be longer than UINT32_MAX.
+ */
+#define PROTOCOL_TEST_MAX_LEN (1024 * 1024)
+
 void fill_tdb_data_nonnull(TALLOC_CTX *mem_ctx, TDB_DATA *p);
 void fill_tdb_data(TALLOC_CTX *mem_ctx, TDB_DATA *p);
 void verify_tdb_data(TDB_DATA *p1, TDB_DATA *p2);
