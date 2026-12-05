@@ -47,6 +47,7 @@ static void COMPAT_TEST_FUNC(NAME)(void) \
 	buflen1 = LEN_FUNC(NAME)(&p); \
 	buflen2 = OLD_LEN_FUNC(NAME)(&p); \
 	assert(buflen1 == buflen2); \
+	assert(buflen1 <= PROTOCOL_TEST_MAX_LEN); \
 	buf1 = talloc_zero_size(mem_ctx, buflen1); \
 	assert(buf1 != NULL); \
 	buf2 = talloc_zero_size(mem_ctx, buflen2); \
@@ -79,6 +80,7 @@ static void COMPAT_TEST_FUNC(NAME)(void) \
 	buflen1 = LEN_FUNC(NAME)(p); \
 	buflen2 = OLD_LEN_FUNC(NAME)(p); \
 	assert(buflen1 == buflen2); \
+	assert(buflen1 <= PROTOCOL_TEST_MAX_LEN); \
 	buf1 = talloc_zero_size(mem_ctx, buflen1); \
 	assert(buf1 != NULL); \
 	buf2 = talloc_zero_size(mem_ctx, buflen2); \
