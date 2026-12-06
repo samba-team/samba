@@ -332,4 +332,10 @@ NTSTATUS gensec_generate_session_info_pac(TALLOC_CTX *mem_ctx,
 NTSTATUS gensec_magic_check_krb5_oid(struct gensec_security *unused,
 					const DATA_BLOB *blob);
 
+NTSTATUS gensec_ncalrpc_peer_address(TALLOC_CTX *mem_ctx,
+				     const struct tsocket_address *peer_addr,
+				     uid_t peer_uid,
+				     uid_t server_uid,
+				     struct tsocket_address **_remote_addr);
+
 #endif /* __GENSEC_H__ */
