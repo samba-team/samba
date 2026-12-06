@@ -45,6 +45,7 @@
 #include "lib/cmdline/closefrom_except.h"
 #include "source3/include/includes.h"
 #include "source3/include/auth.h"
+#include "auth/gensec/gensec.h"
 #include "rpc_sock_helper.h"
 #include "messages.h"
 #include "lib/util_file.h"
@@ -770,6 +771,31 @@ static NTSTATUS rpc_host_generate_npa_info8_from_sock(
 			  strerror(errno));
 		goto fail;
 	}
+
+	if (transport == NCALRPC) {
+		struct tsocket_address *raddr = NULL;
+		uid_t uid;
+		gid_t gid;
+
+		ret = getpeereid(sock, &uid, &gid);
+		if (ret < 0) {
+			status = map_nt_error_from_unix(errno);
+			DBG_DEBUG("getpeereid failed: %s\n", strerror(errno));
+			goto fail;
+		}
+
+		/* AS_SYSTEM_MAGIC_PATH_TOKEN for the server's own uid */
+		status = gensec_ncalrpc_peer_address(
+			info8, taddr, uid, sec_initial_uid(), &raddr);
+		if (!NT_STATUS_IS_OK(status)) {
+			DBG_WARNING("gensec_ncalrpc_peer_address failed: %s\n",
+				    nt_errstr(status));
+			goto fail;
+		}
+		TALLOC_FREE(taddr);
+		taddr = raddr;
+	}
+
 	remote_client_addr = tsocket_address_to_name_fn(taddr, info8);
 	if (remote_client_addr == NULL) {
 		DBG_DEBUG("tsocket_address_to_name_fn failed\n");
@@ -830,52 +856,6 @@ static NTSTATUS rpc_host_generate_npa_info8_from_sock(
 			DBG_DEBUG("samba_sockaddr_get_port failed\n");
 			status = NT_STATUS_INVALID_PARAMETER;
 			goto fail;
-		}
-	}
-
-	if (transport == NCALRPC) {
-		uid_t uid;
-		gid_t gid;
-
-		ret = getpeereid(sock, &uid, &gid);
-		if (ret < 0) {
-			status = map_nt_error_from_unix(errno);
-			DBG_DEBUG("getpeereid failed: %s\n", strerror(errno));
-			goto fail;
-		}
-
-		if (uid == sec_initial_uid()) {
-
-			/*
-			 * Indicate "root" to gensec
-			 */
-
-			TALLOC_FREE(remote_client_addr);
-			TALLOC_FREE(remote_client_name);
-
-			ret = tsocket_address_unix_from_path(
-				info8,
-				AS_SYSTEM_MAGIC_PATH_TOKEN,
-				&taddr);
-			if (ret == -1) {
-				DBG_DEBUG("tsocket_address_unix_from_path "
-					  "failed\n");
-				goto nomem;
-			}
-
-			remote_client_addr =
-				tsocket_address_unix_path(taddr, info8);
-			if (remote_client_addr == NULL) {
-				DBG_DEBUG("tsocket_address_unix_path "
-					  "failed\n");
-				goto nomem;
-			}
-			remote_client_name =
-				talloc_strdup(info8, remote_client_addr);
-			if (remote_client_name == NULL) {
-				DBG_DEBUG("talloc_strdup failed\n");
-				goto nomem;
-			}
 		}
 	}
 
