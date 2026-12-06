@@ -29,6 +29,8 @@
 #include "param/param.h"
 #include "libds/common/roles.h"
 #include "lib/util/util_net.h"
+#include "lib/tsocket/tsocket.h"
+#include "librpc/gen_ndr/dcerpc.h"
 
 #undef strcasecmp
 
@@ -410,5 +412,67 @@ NTSTATUS gensec_kerberos_possible(struct gensec_security *gensec_security)
 		return NT_STATUS_INVALID_PARAMETER;
 	}
 
+	return NT_STATUS_OK;
+}
+
+/*
+ * Choose the remote address an NCALRPC server gives to gensec.
+ *
+ * The ncalrpc_as_system mechanism grants SYSTEM to every client whose
+ * remote address is the unix path AS_SYSTEM_MAGIC_PATH_TOKEN. Only
+ * peers running as the server's uid get that address. All other peers
+ * keep their own address, unless it is the token path itself: Linux
+ * getpeername() reports the path the client passed to bind(), and the
+ * client can bind to /root/ncalrpc_as_system in a private mount
+ * namespace. Reject such peers.
+ */
+NTSTATUS gensec_ncalrpc_peer_address(TALLOC_CTX *mem_ctx,
+				     const struct tsocket_address *peer_addr,
+				     uid_t peer_uid,
+				     uid_t server_uid,
+				     struct tsocket_address **_remote_addr)
+{
+	struct tsocket_address *remote_addr = NULL;
+	char *peer_path = NULL;
+	bool ok;
+	int cmp;
+
+	if (peer_uid == server_uid) {
+		int ret;
+
+		ret = tsocket_address_unix_from_path(
+			mem_ctx, AS_SYSTEM_MAGIC_PATH_TOKEN, &remote_addr);
+		if (ret == -1) {
+			return map_nt_error_from_unix_common(errno);
+		}
+		*_remote_addr = remote_addr;
+		return NT_STATUS_OK;
+	}
+
+	ok = tsocket_address_is_unix(peer_addr);
+	if (!ok) {
+		return NT_STATUS_INVALID_PARAMETER;
+	}
+
+	/* Same comparison as in gensec_ncalrpc_as_system's server side */
+	peer_path = tsocket_address_unix_path(peer_addr, mem_ctx);
+	if (peer_path == NULL) {
+		return NT_STATUS_NO_MEMORY;
+	}
+	cmp = strcmp(peer_path, AS_SYSTEM_MAGIC_PATH_TOKEN);
+	TALLOC_FREE(peer_path);
+
+	if (cmp == 0) {
+		DBG_WARNING("Rejecting peer with uid %u bound to %s\n",
+			    (unsigned int)peer_uid,
+			    AS_SYSTEM_MAGIC_PATH_TOKEN);
+		return NT_STATUS_ACCESS_DENIED;
+	}
+
+	remote_addr = tsocket_address_copy(peer_addr, mem_ctx);
+	if (remote_addr == NULL) {
+		return NT_STATUS_NO_MEMORY;
+	}
+	*_remote_addr = remote_addr;
 	return NT_STATUS_OK;
 }
