@@ -285,6 +285,7 @@ static void dcesrv_sock_accept(struct stream_connection *srv_conn)
 	dcesrv_conn->remote_address = srv_conn->remote_address;
 
 	if (transport == NCALRPC) {
+		struct tsocket_address *r = NULL;
 		uid_t uid;
 		gid_t gid;
 		int sock_fd;
@@ -305,22 +306,22 @@ static void dcesrv_sock_accept(struct stream_connection *srv_conn)
 			stream_terminate_connection(srv_conn, nt_errstr(status));
 			return;
 		}
-		if (uid == dcesrv_conn->dce_ctx->initial_euid) {
-			struct tsocket_address *r = NULL;
 
-			ret = tsocket_address_unix_from_path(dcesrv_conn,
-							     AS_SYSTEM_MAGIC_PATH_TOKEN,
-							     &r);
-			if (ret == -1) {
-				status = map_nt_error_from_unix_common(errno);
-				DEBUG(0, ("dcesrv_sock_accept: "
-					  "tsocket_address_unix_from_path() failed for NCALRPC: %s\n",
-					  nt_errstr(status)));
-				stream_terminate_connection(srv_conn, nt_errstr(status));
-				return;
-			}
-			dcesrv_conn->remote_address = r;
+		status = gensec_ncalrpc_peer_address(
+			dcesrv_conn,
+			srv_conn->remote_address,
+			uid,
+			dcesrv_conn->dce_ctx->initial_euid,
+			&r);
+		if (!NT_STATUS_IS_OK(status)) {
+			DBG_WARNING(
+				"gensec_ncalrpc_peer_address() failed: %s\n",
+				nt_errstr(status));
+			stream_terminate_connection(srv_conn,
+						    nt_errstr(status));
+			return;
 		}
+		dcesrv_conn->remote_address = r;
 	}
 
 	srv_conn->private_data = dcesrv_conn;
