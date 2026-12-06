@@ -41,3 +41,9 @@ bld.SAMBA_BINARY('test_spnego',
 	deps='cmocka gensec samba-credentials SPNEGO_PARSE',
 	local_include=False,
 	for_selftest=True)
+
+bld.SAMBA_BINARY('test_gensec_ncalrpc',
+	source='tests/test_gensec_ncalrpc.c',
+	deps='cmocka gensec',
+	local_include=False,
+	for_selftest=True)
