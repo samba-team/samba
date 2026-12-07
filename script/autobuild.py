@@ -1816,10 +1816,55 @@ def daemonize(logfile):
     os.dup2(0, 2)
 
 
+def get_proc_start_time(pid):
+    '''the start time of pid in seconds since the epoch, None if unknown'''
+    try:
+        with open("/proc/%u/stat" % pid, mode='rb') as f:
+            stat = f.read()
+        with open("/proc/stat", mode='rb') as f:
+            btime = [int(l.split()[1]) for l in f if l.startswith(b"btime ")][0]
+    except (OSError, IndexError, ValueError):
+        return None
+    # The 2nd field (comm) is in parentheses and may contain spaces,
+    # the fields after it start with the 3rd field (state).
+    fields = stat[stat.rfind(b')') + 1:].split()
+    try:
+        # The 22nd field is the start time in clock ticks after boot.
+        ticks = int(fields[22 - 3])
+    except (IndexError, ValueError):
+        return None
+    return btime + ticks / os.sysconf('SC_CLK_TCK')
+
+
 def write_pidfile(fname):
     '''write a pid file, cleanup on exit'''
     with open(fname, mode='w') as f:
         f.write("%u\n" % os.getpid())
+
+
+def check_pidfile(fname):
+    '''refuse to run if the autobuild of fname is still running'''
+    try:
+        with open(fname, mode='r') as f:
+            pid = int(f.read().strip())
+            mtime = os.fstat(f.fileno()).st_mtime
+    except (FileNotFoundError, ValueError):
+        return
+    start_time = get_proc_start_time(pid)
+    if start_time is None:
+        # The autobuild was killed before it removed its pid file
+        # and the pid is gone (or we have no /proc).
+        return
+    # The autobuild started before it wrote its pid file, a process
+    # that reused the pid of a killed autobuild started after it.
+    # btime has only a precision of seconds.
+    if start_time > mtime + 1:
+        return
+    # Another autobuild would truncate the <task>.stdout/stderr files
+    # of this one, overwrite logs.tar.gz and remove the logs and the
+    # pid file at the end. With --resume both would use the same
+    # testbase.
+    raise Exception("autobuild pid %u (%s) is still running" % (pid, fname))
 
 
 def rebase_tree(rebase_url, rebase_branch="master"):
@@ -2038,6 +2083,9 @@ The top commit for the tree that was built was:
 # get the top commit message, for emails
 top_commit_msg = run_cmd("git log -1", dir=gitroot, output=True)
 
+check_pidfile(gitroot + "/autobuild.pid")
+check_pidfile(testbase + "/autobuild.pid")
+
 try:
     if options.skip_dependencies or options.resume:
         run_cmd("stat %s" % testbase, dir=testbase, output=True)
@@ -2053,6 +2101,7 @@ if options.daemon:
     daemonize(logfile)
 
 write_pidfile(gitroot + "/autobuild.pid")
+write_pidfile(testbase + "/autobuild.pid")
 
 start_time = time.time()
 
