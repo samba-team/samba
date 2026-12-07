@@ -784,6 +784,162 @@ class RawLdapTest(TestCase):
         self.assert_dropped_after_header(0x1000000)
 
 
+class RawLdapBerLengthTest(TestCase):
+    """
+    Send only the first 7 bytes of an LDAP PDU, announcing a
+    BER SEQUENCE length that is larger than the server accepts.
+
+    The server has to drop the connection as soon as it has
+    seen the header. It must not allocate a buffer for (or wait
+    for) the announced size.
+
+    Without the fix the server waits for more data, so we see
+    a timeout instead of the connection being closed.
+    We intentionally don't send any payload after the header,
+    so a broken server does not get its heap corrupted.
+
+    Uses the following environment variables:
+        SERVER
+        USERNAME
+        PASSWORD
+        DNSNAME
+    """
+
+    # 30 84 xx xx xx xx (4 length bytes) + the first content byte
+    HEADERS = {
+        # 6 + 0xffffffff = 0x100000005, truncated to 5 by
+        # talloc_realloc(), readv() at buf + 7 for 0xfffffffe bytes
+        "4G_plus_5": b"\x30\x84\xff\xff\xff\xff\x02",
+        # 0x100000001 -> 1
+        "4G_plus_1": b"\x30\x84\xff\xff\xff\xfb\x02",
+        # 0x100000000 -> 0 (talloc_realloc() frees the buffer)
+        "4G": b"\x30\x84\xff\xff\xff\xfa\x02",
+        "2G": b"\x30\x84\x7f\xff\xff\xff\x02",
+        # 3 length bytes: 5 + 0xffffff = 16MiB + 4
+        "16M_plus_4": b"\x30\x83\xff\xff\xff\x02\x01",
+        # 6 + 0xffffa = 1MiB, more than the default
+        # "ldap max anonymous request size" (256000),
+        # but less than "ldap max authenticated request size"
+        "1M": b"\x30\x84\x00\x0f\xff\xfa\x02",
+        # 5 and 8 length bytes are not supported at all
+        "len5": b"\x30\x85\x00\x00\x00\x00\x07",
+        "len8": b"\x30\x88\x00\x00\x00\x00\x00",
+    }
+
+    def setUp(self):
+        super().setUp()
+        self.host = samba.tests.env_get_var_value('SERVER')
+        self.user = samba.tests.env_get_var_value('USERNAME')
+        self.password = samba.tests.env_get_var_value('PASSWORD')
+        self.dns_name = samba.tests.env_get_var_value('DNSNAME')
+
+    def connect(self, tls):
+        sock = socket.create_connection((self.host, 636 if tls else 389),
+                                        timeout=10)
+        if tls:
+            context = ssl.create_default_context()
+            context.check_hostname = False
+            context.verify_mode = ssl.CERT_NONE
+            try:
+                sock = context.wrap_socket(sock, server_hostname=self.host)
+            except Exception:
+                sock.close()
+                raise
+        self.addCleanup(sock.close)
+        return sock
+
+    def assert_closed(self, sock):
+        try:
+            data = sock.recv(0xffff)
+        except socket.timeout:
+            self.fail("server did not close the connection")
+        except (ConnectionResetError, ssl.SSLEOFError, ssl.SSLZeroReturnError):
+            return
+        self.assertEqual(b'', data)
+
+    def request(self, sock, msg_no, op):
+        sock.sendall(encode_sequence(encode_integer(msg_no) + op))
+        data = sock.recv(0xffff)
+        self.assertIsNotNone(data)
+        self.assertGreater(len(data), 0)
+        (ber_type, length, element, rest) = decode_element(data)
+        self.assertEqual(SEQUENCE.hex(), ber_type.hex())
+        (ber_type, length, element, rest) = decode_element(element)
+        self.assertEqual(INTEGER.hex(), ber_type.hex())
+        self.assertEqual(msg_no, int.from_bytes(element, byteorder='big'))
+        (ber_type, length, element, rest) = decode_element(rest)
+        return (ber_type, element)
+
+    def bind(self, sock, anonymous):
+        if anonymous:
+            dn = b''
+            password = b''
+        else:
+            user = self.user.encode('UTF8')
+            ou = self.dns_name.replace('.', ',dc=').encode('UTF8')
+            dn = b'cn=' + user + b',cn=users,dc=' + ou
+            password = self.password.encode('UTF8')
+
+        bind = encode_integer(3)                  # ldap version
+        bind += encode_string(dn)
+        bind += encode_element(SIMPLE_AUTH, password)
+        (ber_type, element) = self.request(sock, 1,
+                                           encode_element(BIND, bind))
+        self.assertEqual(BIND_RES.hex(), ber_type.hex())
+        (ber_type, length, element, rest) = decode_element(element)
+        self.assertEqual(ENUMERATED.hex(), ber_type.hex())
+        self.assertEqual(SUCCESS.hex(), element.hex())
+
+    def assert_server_alive(self):
+        # A fresh connection still gets an answer
+        sock = self.connect(tls=False)
+        self.bind(sock, anonymous=True)
+
+    def _test_header(self, name, tls, authenticated=False):
+        sock = self.connect(tls)
+        if authenticated:
+            self.bind(sock, anonymous=False)
+        sock.sendall(self.HEADERS[name])
+        self.assert_closed(sock)
+        self.assert_server_alive()
+
+    def test_ldap_anon_4G_plus_5(self):
+        self._test_header("4G_plus_5", tls=False)
+
+    def test_ldap_anon_4G_plus_1(self):
+        self._test_header("4G_plus_1", tls=False)
+
+    def test_ldap_anon_4G(self):
+        self._test_header("4G", tls=False)
+
+    def test_ldap_anon_2G(self):
+        self._test_header("2G", tls=False)
+
+    def test_ldap_anon_16M_plus_4(self):
+        self._test_header("16M_plus_4", tls=False)
+
+    def test_ldap_anon_1M(self):
+        self._test_header("1M", tls=False)
+
+    def test_ldap_anon_len5(self):
+        self._test_header("len5", tls=False)
+
+    def test_ldap_anon_len8(self):
+        self._test_header("len8", tls=False)
+
+    def test_ldaps_anon_4G_plus_5(self):
+        self._test_header("4G_plus_5", tls=True)
+
+    def test_ldaps_anon_1M(self):
+        self._test_header("1M", tls=True)
+
+    def test_ldaps_auth_4G_plus_5(self):
+        self._test_header("4G_plus_5", tls=True, authenticated=True)
+
+    def test_ldaps_auth_2G(self):
+        self._test_header("2G", tls=True, authenticated=True)
+
+
 class RawCldapTest(TestCase):
     """
     A raw cldap Test case.
