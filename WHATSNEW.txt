@@ -1,7 +1,74 @@
                    ===============================
                    Release Notes for Samba 4.23.14
-                          XXXXXXXX XX, 2026
+                          December 10, 2026
                    ===============================
+
+
+This is a security release in order to address the following defects:
+
+o CVE-2026-110538: Samba AD authenticated LDAP access permits domain takeover
+
+                   Samba AD low-privilege authenticated LDAP access allows
+                   modification to internal LDB special DNs, which permits
+                   a domain takeover.
+
+                   https://www.samba.org/samba/security/CVE-2026-110538.html
+
+
+o CVE-2026-120972: SMB session reauthentication allows the user of a session
+                   to change
+
+                   A client can reauthenticate an existing SMB session as a
+                   different user while keeping the signing and encryption
+                   keys of the original authentication. Together with a
+                   captured or relayed authentication of another user this
+                   allows to act as that user. An anonymous session is
+                   enough, so no credentials are needed.
+
+                   https://www.samba.org/samba/security/CVE-2026-120972.html
+
+
+o CVE-2026-126983: AES-128-GMAC signing reuses nonces on SMB3 session binds
+                   (multichannel) and in signed SESSION_SETUP error responses
+
+                   This allows an attacker in a man-in-the-middle position
+                   to forge signed SMB requests and responses of a session.
+                   AES-128-GMAC signing was removed, see below.
+
+                   https://www.samba.org/samba/security/CVE-2026-126983.html
+
+
+o CVE-2026-120378: A domain controller can crash winbindd with an invalid
+                   domain index in a name lookup
+
+                   A name lookup reply of a domain controller with a user or
+                   computer without a domain makes winbindd read far behind
+                   the end of an array, which crashes the main winbindd
+                   process.
+
+                   https://www.samba.org/samba/security/CVE-2026-120378.html
+
+
+This release also fixes the following issues, which were already public:
+
+o CVE-2026-125627: AD DC: by-value VLV search with a missing sort attribute
+                   crashes the LDAP worker
+
+o CVE-2026-125628: Pre-auth crash of the AD DC LDAP server via an
+                   ExtendedResponse type confusion
+
+o CVE-2026-125635: LDAP bitwise matching rules disclose protected attribute
+                   values
+
+This release also fixes the following issues, which were already fixed
+in Samba 4.25.2 and 4.24.9:
+
+o CVE-2026-135111: The smbd parent counts a failed fork() as a child, so the
+                   "max smbd processes" limit gets exhausted
+
+o CVE-2026-120377: pdb_ldap user deletion LDAP filter injection via an
+                   unescaped username, this only affects deprecated NT4 DC
+                   or standalone setups with the pdb_ldap backend
 
 
 REMOVED FEATURES
@@ -31,6 +98,57 @@ smb.conf changes
   --------------                          -----------     -------
   client smb3 signing algorithms          Changed default AES-128-CMAC, HMAC-SHA256
   server smb3 signing algorithms          Changed default AES-128-CMAC, HMAC-SHA256
+
+
+Changes since 4.23.13
+---------------------
+
+o  Muhammad Daffa <muhammaddaffa.info@gmail.com>
+   * BUG 16328: CVE-2026-135111
+
+o  Zackary Loevseth <zloevseth@gmail.com>
+   * BUG 16214: CVE-2026-125635
+   * BUG 16296: CVE-2026-125627
+
+o  Weiqiang Meng <sunpeng_yewu1@cmss.chinamobile.com>
+   * BUG 16243: smbd: hosts allow/deny changes not enforced on existing
+     sessions after reload-config
+
+o  Stefan Metzmacher <metze@samba.org>
+   * BUG 16245: CVE-2026-110538
+   * BUG 16295: CVE-2026-120972
+   * BUG 16314: CVE-2026-126983
+   * BUG 16344: CVE-2026-126983
+
+o  Denis Rastyogin <gerben@altlinux.org>
+   * BUG 16306: CVE-2026-125628
+
+o  Andreas Schneider <asn@samba.org>
+   * BUG 16173: CVE-2026-120378
+
+o  Jennifer Sutton <jennifersutton@catalyst.net.nz>
+   * BUG 16169: CVE-2026-120377
+   * BUG 16245: CVE-2026-110538
+
+#######################################
+Reporting bugs & Development Discussion
+#######################################
+
+Please discuss this release on the samba-technical mailing list or by
+joining the #samba-technical:matrix.org matrix room, or
+#samba-technical IRC channel on irc.libera.chat.
+
+If you do report problems then please try to send high quality
+feedback. If you don't provide vital information to help us track down
+the problem then you will probably be ignored.  All bug reports should
+be filed under the Samba 4.1 and newer product in the project's Bugzilla
+database (https://bugzilla.samba.org/).
+
+
+======================================================================
+== Our Code, Our Bugs, Our Responsibility.
+== The Samba Team
+======================================================================
 
 
 Release notes for older releases follow:
