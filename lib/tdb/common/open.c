@@ -702,12 +702,19 @@ _PUBLIC_ struct tdb_context *tdb_open_ex(const char *name, int hash_size, int td
 
 	}
 
-	if (locked || (tdb_flags & TDB_CLEAR_IF_FIRST)) {
+	if (locked || (tdb_flags & TDB_CLEAR_IF_FIRST) ||
+	    (tdb->feature_flags & TDB_FEATURE_FLAG_MUTEX))
+	{
 		/*
 		 * We always need to do this if the CLEAR_IF_FIRST
 		 * flag is set, even if we didn't get the initial
 		 * exclusive lock as we need to let all other users
 		 * know we're using it.
+		 *
+		 * The same holds for mutexed tdbs: The first opener
+		 * without CLEAR_IF_FIRST initializes the mutex
+		 * array. Without our ACTIVE_LOCK a later opener would
+		 * do that while we might hold a chain mutex.
 		 */
 
 		ret = tdb_nest_lock(tdb, ACTIVE_LOCK, F_RDLCK, TDB_LOCK_WAIT);
