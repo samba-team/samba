@@ -1344,6 +1344,18 @@ def rmdir_force(dirname, re_raise=True):
         return False
     return True
 
+def rmdir_force_retry(dirname, re_raise=True, retries=5):
+    '''remove a task tree, processes of a selftest environment
+       (e.g. smbd) may still be running and writing into it'''
+    for i in range(retries):
+        if rmdir_force(dirname, re_raise=False):
+            return True
+        do_print("Killing processes below %s, waiting and retry (%u of %u)" % (
+                 dirname, i + 1, retries))
+        run_cmd("killbysubdir %s > /dev/null 2>&1" % dirname, checkfail=False)
+        time.sleep(2)
+    return rmdir_force(dirname, re_raise=re_raise)
+
 class builder(object):
     '''handle build of one directory'''
 
@@ -1422,8 +1434,8 @@ class builder(object):
             consumer.producer = None
             consumer.mark_failed(status="skipped")
         if not options.nocleanup:
-            rmdir_force(self.builder_dir, re_raise=False)
-            rmdir_force(self.prefix, re_raise=False)
+            rmdir_force_retry(self.builder_dir, re_raise=False)
+            rmdir_force_retry(self.prefix, re_raise=False)
         if self.producer is not None:
             # keep the tree of the producer for --resume
             self.producer.keep_tree = True
@@ -1453,8 +1465,9 @@ class builder(object):
                             self.attempt, " (resumed)" if options.resume else ""))
                     f.flush()
             self.write_status("running")
-            rmdir_force(self.builder_dir)
-            rmdir_force(self.prefix)
+            # the task can't run in a tree that is still in use
+            rmdir_force_retry(self.builder_dir)
+            rmdir_force_retry(self.prefix)
             if self.producer is not None:
                 run_cmd("mkdir %s" % (self.builder_dir), dir=test_master, show=True)
             elif not self.git_clone_required:
@@ -1469,8 +1482,10 @@ class builder(object):
                 self.write_status("ok")
             if not options.nocleanup and not self.keep_tree and len(self.consumers) == 0:
                 do_print('%s: Cleaning up' % self.name)
-                rmdir_force(self.builder_dir)
-                rmdir_force(self.prefix)
+                # the task passed, a leftover tree only costs disk space,
+                # it must not abort the whole autobuild
+                rmdir_force_retry(self.builder_dir, re_raise=False)
+                rmdir_force_retry(self.prefix, re_raise=False)
             for consumer in self.consumers:
                 if consumer.next != 0:
                     continue
