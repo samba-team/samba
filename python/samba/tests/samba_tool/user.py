@@ -222,7 +222,7 @@ class UserCmdTestCase(SambaToolCmdTest):
 
         (kidx, kp) = find_package(sc.sub.packages, "Primary:Kerberos",
                                   start_idx=nidx)
-        self.assertIsNotNone(pp, "Primary:Kerberos required")
+        self.assertIsNotNone(kp, "Primary:Kerberos required")
         self.assertEqual(kidx, nidx, "Primary:Kerberos at wrong position")
         nidx = nidx + 1
         if nidx == pidx:
@@ -230,7 +230,7 @@ class UserCmdTestCase(SambaToolCmdTest):
 
         (widx, wp) = find_package(sc.sub.packages, "Primary:WDigest",
                                   start_idx=nidx)
-        self.assertIsNotNone(pp, "Primary:WDigest required")
+        self.assertIsNotNone(wp, "Primary:WDigest required")
         self.assertEqual(widx, nidx, "Primary:WDigest at wrong position")
         nidx = nidx + 1
         if nidx == pidx:
