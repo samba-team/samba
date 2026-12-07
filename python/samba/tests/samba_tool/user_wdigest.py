@@ -20,21 +20,12 @@
 import os
 import samba
 from samba.tests.samba_tool.base import SambaToolCmdTest
-from hashlib import md5
 
 
 USER_NAME = "WdigestTestUser"
 
 # Calculate the MD5 password digest from the supplied user, realm and password
 #
-
-
-def calc_digest(user, realm, password):
-    data = "%s:%s:%s" % (user, realm, password)
-    if isinstance(data, str):
-        data = data.encode('utf8')
-
-    return "%s:%s:%s" % (user, realm, md5(data).hexdigest())
 
 
 class UserCmdWdigestTestCase(SambaToolCmdTest):
@@ -343,9 +334,3 @@ class UserCmdWdigestTestCase(SambaToolCmdTest):
     def test_Wdigest30(self):
         attribute = "virtualWDigest30"
         self._testWDigest(attribute, None, True)
-
-    # Check digest calculation against an known htdigest value
-    def test_calc_digest(self):
-        htdigest = "gary:fred:2204fcc247cb47ded249ef2fe0013255"
-        digest = calc_digest("gary", "fred", "password")
-        self.assertEqual(htdigest, digest)
