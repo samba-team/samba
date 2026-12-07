@@ -8,6 +8,7 @@ import os
 import tarfile
 import sys
 import time
+import traceback
 import random
 from optparse import OptionParser
 import smtplib
@@ -2086,9 +2087,28 @@ while True:
         blist = buildlist(args, options.rebase, rebase_branch=options.branch)
         if options.tail:
             blist.start_tail()
+    except Exception:
+        cleanup()
+        raise
+
+    try:
         (status, failed_task, failed_stage, failed_tag, errstr) = blist.run()
-        if status != 0 or errstr != "retry":
-            break
+    except Exception:
+        # A bug in autobuild itself or a problem on the host,
+        # report it like a failing task: the logs are collected,
+        # an email is sent and with --keep-going the testbase
+        # is kept for --resume.
+        errstr = "autobuild failed with an exception:\n%s" % (
+                 traceback.format_exc())
+        do_print(errstr)
+        blist.kill_kids()
+        (status, failed_task, failed_stage, failed_tag) = (
+                -1, 'autobuild', 'autobuild', 'autobuild')
+        break
+
+    if status != 0 or errstr != "retry":
+        break
+    try:
         cleanup(do_raise=True)
     except Exception:
         cleanup()
