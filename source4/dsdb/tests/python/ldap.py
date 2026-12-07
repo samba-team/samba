@@ -36,6 +36,7 @@ from ldb import ERR_NOT_ALLOWED_ON_NON_LEAF, ERR_OTHER, ERR_INVALID_DN_SYNTAX
 from ldb import ERR_NO_SUCH_ATTRIBUTE, ERR_INVALID_ATTRIBUTE_SYNTAX
 from ldb import ERR_OBJECT_CLASS_VIOLATION, ERR_NOT_ALLOWED_ON_RDN
 from ldb import ERR_NAMING_VIOLATION, ERR_CONSTRAINT_VIOLATION
+from ldb import ERR_OPERATIONS_ERROR
 from ldb import Message, MessageElement, Dn
 from ldb import FLAG_MOD_ADD, FLAG_MOD_REPLACE, FLAG_MOD_DELETE
 from ldb import timestring
@@ -1945,6 +1946,93 @@ delete: description
         # Prove that the matching rule is over the whole DN+Binary
         res2 = self.ldb.search(scope=SCOPE_BASE, attrs=["wellKnownObjects"], expression=("wellKnownObjects=%s") % res[0].dn)
         self.assertEqual(len(res2), 0)
+
+    def test_wkguid_special_dn(self):
+        """Test that a <WKGUID=...> DN can't be used to reach special
+        records like @MODULES (bug 16245)
+        """
+
+        ou_dn = "ou=ldaptest_wkguid_special," + self.base_dn
+        delete_force(self.ldb, ou_dn)
+        self.addCleanup(delete_force, self.ldb, ou_dn)
+        self.ldb.add({
+            "dn": ou_dn,
+            "objectclass": "organizationalUnit"})
+
+        # A well known GUID pointing to a normal object still works
+        normal_guid = "f0b1c2d3e4f5a6b7c8d9e0f1a2b3c4d5"
+        users_dn = "CN=Users," + self.base_dn
+        m = Message()
+        m.dn = Dn(self.ldb, ou_dn)
+        m["otherWellKnownObjects"] = MessageElement(
+            "B:32:%s:%s" % (normal_guid, users_dn),
+            FLAG_MOD_REPLACE, "otherWellKnownObjects")
+        self.ldb.modify(m)
+
+        res = self.ldb.search(base="<WKGUID=%s,%s>" % (normal_guid, ou_dn),
+                              scope=SCOPE_BASE, attrs=[])
+        self.assertEqual(len(res), 1)
+        self.assertEqual(res[0].dn, Dn(self.ldb, users_dn))
+
+        special_guid = "a1b2c3d4e5f60718293a4b5c6d7e8f90"
+        special_wk_dn = "<WKGUID=%s,%s>" % (special_guid, ou_dn)
+        moved_dn = "ou=ldaptest_wkguid_moved," + self.base_dn
+        self.addCleanup(delete_force, self.ldb, moved_dn)
+
+        def assert_rejected(op, special, e):
+            (num, estr) = e.args
+            msg = "%s of %s: %s" % (op, special, estr)
+            self.assertEqual(num, ERR_OPERATIONS_ERROR, msg)
+            # ERR_OPERATIONS_ERROR is generic, make sure it comes from
+            # the special DN check and not from some other failure
+            self.assertIn("Invalid DN", estr, msg)
+
+        # Without the fix the search returns the special record and
+        # the modify (deleting a value that does not exist) fails with
+        # ERR_NO_SUCH_ATTRIBUTE, the rename fails before it reaches
+        # the backend. None of them changes anything. Only the delete
+        # would really remove the record, so it comes last.
+        for special in ["@MODULES", "@PARTITION", "@ATTRIBUTES",
+                        "@INDEXLIST", "@OPTIONS"]:
+            m = Message()
+            m.dn = Dn(self.ldb, ou_dn)
+            m["otherWellKnownObjects"] = MessageElement(
+                "B:32:%s:%s" % (special_guid, special),
+                FLAG_MOD_REPLACE, "otherWellKnownObjects")
+            self.ldb.modify(m)
+
+            try:
+                self.ldb.search(base=special_wk_dn,
+                                scope=SCOPE_BASE, attrs=[])
+                self.fail("search of %s succeeded" % special)
+            except LdbError as e:
+                assert_rejected("search", special, e)
+
+            m = Message()
+            m.dn = Dn(self.ldb, special_wk_dn)
+            m["description"] = MessageElement("ldaptest_wkguid_special",
+                                              FLAG_MOD_DELETE, "description")
+            try:
+                self.ldb.modify(m)
+                self.fail("modify of %s succeeded" % special)
+            except LdbError as e:
+                assert_rejected("modify", special, e)
+
+            try:
+                self.ldb.rename(special_wk_dn, moved_dn)
+                self.fail("rename of %s succeeded" % special)
+            except LdbError as e:
+                assert_rejected("rename", special, e)
+
+            try:
+                self.ldb.delete(special_wk_dn)
+                self.fail("delete of %s succeeded" % special)
+            except LdbError as e:
+                assert_rejected("delete", special, e)
+
+        # The OU itself is not affected
+        res = self.ldb.search(base=ou_dn, scope=SCOPE_BASE, attrs=[])
+        self.assertEqual(len(res), 1)
 
     def test_subschemasubentry(self):
         """Test subSchemaSubEntry appears when requested, but not when not requested"""
