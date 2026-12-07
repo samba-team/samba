@@ -85,6 +85,15 @@ CTDB changes
   address (re)assignment.  Site-local event scripts that use this
   event may be affected.
 
+NTLM control for computer accounts
+----------------------------------
+
+The new "allow ntlm logon" option lets an administrator control whether NTLM
+authentication is allowed. It also allows fine‐grained control of NTLM
+authentication for specific computer accounts with the option "allow ntlm
+logon:COMPUTERACCOUNT", where COMPUTERACCOUNT is the sAMAccountName value of the
+account, including the trailing '$' sign.
+
 
 REMOVED FEATURES
 ================
@@ -97,6 +106,7 @@ smb.conf changes
   --------------                          -----------     -------
   max log size                            Unit suffixes mean bytes
   winbind ad site                         New             ""
+  allow ntlm logon                        New             yes
 
 
 KNOWN ISSUES
