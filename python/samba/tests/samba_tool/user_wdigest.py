@@ -115,10 +115,7 @@ class UserCmdWdigestTestCase(SambaToolCmdTest):
     #
     def test_Wdigest01(self):
         attribute = "virtualWDigest01"
-        expected = calc_digest(USER_NAME,
-                               self.netbios_domain,
-                               self.password)
-        self._testWDigest(attribute, expected)
+        self._testWDigest(attribute, None, True)
 
     # Hash02 MD5(LOWER(sAMAccountName),
     #            LOWER(NETBIOSDomainName),
@@ -126,10 +123,7 @@ class UserCmdWdigestTestCase(SambaToolCmdTest):
     #
     def test_Wdigest02(self):
         attribute = "virtualWDigest02"
-        expected = calc_digest(USER_NAME.lower(),
-                               self.netbios_domain.lower(),
-                               self.password)
-        self._testWDigest(attribute, expected)
+        self._testWDigest(attribute, None, True)
 
     # Hash03 MD5(UPPER(sAMAccountName),
     #            UPPER(NETBIOSDomainName),
@@ -137,10 +131,7 @@ class UserCmdWdigestTestCase(SambaToolCmdTest):
     #
     def test_Wdigest03(self):
         attribute = "virtualWDigest03"
-        expected = calc_digest(USER_NAME.upper(),
-                               self.netbios_domain.upper(),
-                               self.password)
-        self._testWDigest(attribute, expected)
+        self._testWDigest(attribute, None, True)
 
     # Hash04 MD5(sAMAccountName,
     #            UPPER(NETBIOSDomainName),
@@ -148,10 +139,7 @@ class UserCmdWdigestTestCase(SambaToolCmdTest):
     #
     def test_Wdigest04(self):
         attribute = "virtualWDigest04"
-        expected = calc_digest(USER_NAME,
-                               self.netbios_domain.upper(),
-                               self.password)
-        self._testWDigest(attribute, expected)
+        self._testWDigest(attribute, None, True)
 
     # Hash05 MD5(sAMAccountName,
     #            LOWER(NETBIOSDomainName),
@@ -159,10 +147,7 @@ class UserCmdWdigestTestCase(SambaToolCmdTest):
     #
     def test_Wdigest05(self):
         attribute = "virtualWDigest05"
-        expected = calc_digest(USER_NAME,
-                               self.netbios_domain.lower(),
-                               self.password)
-        self._testWDigest(attribute, expected)
+        self._testWDigest(attribute, None, True)
 
     # Hash06 MD5(UPPER(sAMAccountName),
     #            LOWER(NETBIOSDomainName),
@@ -170,10 +155,7 @@ class UserCmdWdigestTestCase(SambaToolCmdTest):
     #
     def test_Wdigest06(self):
         attribute = "virtualWDigest06"
-        expected = calc_digest(USER_NAME.upper(),
-                               self.netbios_domain.lower(),
-                               self.password)
-        self._testWDigest(attribute, expected)
+        self._testWDigest(attribute, None, True)
 
     # Hash07 MD5(LOWER(sAMAccountName),
     #            UPPER(NETBIOSDomainName),
@@ -181,10 +163,7 @@ class UserCmdWdigestTestCase(SambaToolCmdTest):
     #
     def test_Wdigest07(self):
         attribute = "virtualWDigest07"
-        expected = calc_digest(USER_NAME.lower(),
-                               self.netbios_domain.upper(),
-                               self.password)
-        self._testWDigest(attribute, expected)
+        self._testWDigest(attribute, None, True)
 
     # Hash08 MD5(sAMAccountName,
     #            DNSDomainName,
@@ -196,10 +175,7 @@ class UserCmdWdigestTestCase(SambaToolCmdTest):
     #
     def test_Wdigest08(self):
         attribute = "virtualWDigest08"
-        expected = calc_digest(USER_NAME,
-                               self.dns_domain,
-                               self.password)
-        self._testWDigest(attribute, expected)
+        self._testWDigest(attribute, None, True)
 
     # Hash09 MD5(LOWER(sAMAccountName),
     #            LOWER(DNSDomainName),
@@ -207,10 +183,7 @@ class UserCmdWdigestTestCase(SambaToolCmdTest):
     #
     def test_Wdigest09(self):
         attribute = "virtualWDigest09"
-        expected = calc_digest(USER_NAME.lower(),
-                               self.dns_domain.lower(),
-                               self.password)
-        self._testWDigest(attribute, expected)
+        self._testWDigest(attribute, None, True)
 
     # Hash10 MD5(UPPER(sAMAccountName),
     #            UPPER(DNSDomainName),
@@ -218,10 +191,7 @@ class UserCmdWdigestTestCase(SambaToolCmdTest):
     #
     def test_Wdigest10(self):
         attribute = "virtualWDigest10"
-        expected = calc_digest(USER_NAME.upper(),
-                               self.dns_domain.upper(),
-                               self.password)
-        self._testWDigest(attribute, expected)
+        self._testWDigest(attribute, None, True)
 
     # Hash11 MD5(sAMAccountName,
     #            UPPER(DNSDomainName),
@@ -229,10 +199,7 @@ class UserCmdWdigestTestCase(SambaToolCmdTest):
     #
     def test_Wdigest11(self):
         attribute = "virtualWDigest11"
-        expected = calc_digest(USER_NAME,
-                               self.dns_domain.upper(),
-                               self.password)
-        self._testWDigest(attribute, expected)
+        self._testWDigest(attribute, None, True)
 
     # Hash12 MD5(sAMAccountName,
     #            LOWER(DNSDomainName),
@@ -240,10 +207,7 @@ class UserCmdWdigestTestCase(SambaToolCmdTest):
     #
     def test_Wdigest12(self):
         attribute = "virtualWDigest12"
-        expected = calc_digest(USER_NAME,
-                               self.dns_domain.lower(),
-                               self.password)
-        self._testWDigest(attribute, expected)
+        self._testWDigest(attribute, None, True)
 
     # Hash13 MD5(UPPER(sAMAccountName),
     #            LOWER(DNSDomainName),
@@ -251,10 +215,7 @@ class UserCmdWdigestTestCase(SambaToolCmdTest):
     #
     def test_Wdigest13(self):
         attribute = "virtualWDigest13"
-        expected = calc_digest(USER_NAME.upper(),
-                               self.dns_domain.lower(),
-                               self.password)
-        self._testWDigest(attribute, expected)
+        self._testWDigest(attribute, None, True)
 
     # Hash14 MD5(LOWER(sAMAccountName),
     #            UPPER(DNSDomainName),
@@ -263,76 +224,49 @@ class UserCmdWdigestTestCase(SambaToolCmdTest):
 
     def test_Wdigest14(self):
         attribute = "virtualWDigest14"
-        expected = calc_digest(USER_NAME.lower(),
-                               self.dns_domain.upper(),
-                               self.password)
-        self._testWDigest(attribute, expected)
+        self._testWDigest(attribute, None, True)
 
     # Hash15 MD5(userPrincipalName,
     #            password)
     #
     def test_Wdigest15(self):
         attribute = "virtualWDigest15"
-        name = "%s@%s" % (USER_NAME, self.dns_domain)
-        expected = calc_digest(name,
-                               "",
-                               self.password)
-        self._testWDigest(attribute, expected)
+        self._testWDigest(attribute, None, True)
 
     # Hash16 MD5(LOWER(userPrincipalName),
     #            password)
     #
     def test_Wdigest16(self):
         attribute = "virtualWDigest16"
-        name = "%s@%s" % (USER_NAME.lower(), self.dns_domain.lower())
-        expected = calc_digest(name,
-                               "",
-                               self.password)
-        self._testWDigest(attribute, expected)
+        self._testWDigest(attribute, None, True)
 
     # Hash17 MD5(UPPER(userPrincipalName),
     #            password)
     #
     def test_Wdigest17(self):
         attribute = "virtualWDigest17"
-        name = "%s@%s" % (USER_NAME.upper(), self.dns_domain.upper())
-        expected = calc_digest(name,
-                               "",
-                               self.password)
-        self._testWDigest(attribute, expected)
+        self._testWDigest(attribute, None, True)
 
     # Hash18 MD5(NETBIOSDomainName\sAMAccountName,
     #            password)
     #
     def test_Wdigest18(self):
         attribute = "virtualWDigest18"
-        name = "%s\\%s" % (self.netbios_domain, USER_NAME)
-        expected = calc_digest(name,
-                               "",
-                               self.password)
-        self._testWDigest(attribute, expected)
+        self._testWDigest(attribute, None, True)
 
     # Hash19 MD5(LOWER(NETBIOSDomainName\sAMAccountName),
     #            password)
     #
     def test_Wdigest19(self):
         attribute = "virtualWDigest19"
-        name = "%s\\%s" % (self.netbios_domain, USER_NAME)
-        expected = calc_digest(name.lower(),
-                               "",
-                               self.password)
-        self._testWDigest(attribute, expected)
+        self._testWDigest(attribute, None, True)
 
     # Hash20 MD5(UPPER(NETBIOSDomainName\sAMAccountName),
     #            password)
     #
     def test_Wdigest20(self):
         attribute = "virtualWDigest20"
-        name = "%s\\%s" % (self.netbios_domain, USER_NAME)
-        expected = calc_digest(name.upper(),
-                               "",
-                               self.password)
-        self._testWDigest(attribute, expected)
+        self._testWDigest(attribute, None, True)
 
     # Hash21 MD5(sAMAccountName,
     #            "Digest",
@@ -340,10 +274,7 @@ class UserCmdWdigestTestCase(SambaToolCmdTest):
     #
     def test_Wdigest21(self):
         attribute = "virtualWDigest21"
-        expected = calc_digest(USER_NAME,
-                               "Digest",
-                               self.password)
-        self._testWDigest(attribute, expected)
+        self._testWDigest(attribute, None, True)
 
     # Hash22 MD5(LOWER(sAMAccountName),
     #            "Digest",
@@ -351,10 +282,7 @@ class UserCmdWdigestTestCase(SambaToolCmdTest):
     #
     def test_Wdigest22(self):
         attribute = "virtualWDigest22"
-        expected = calc_digest(USER_NAME.lower(),
-                               "Digest",
-                               self.password)
-        self._testWDigest(attribute, expected)
+        self._testWDigest(attribute, None, True)
 
     # Hash23 MD5(UPPER(sAMAccountName),
     #            "Digest",
@@ -362,10 +290,7 @@ class UserCmdWdigestTestCase(SambaToolCmdTest):
     #
     def test_Wdigest23(self):
         attribute = "virtualWDigest23"
-        expected = calc_digest(USER_NAME.upper(),
-                               "Digest",
-                               self.password)
-        self._testWDigest(attribute, expected)
+        self._testWDigest(attribute, None, True)
 
     # Hash24  MD5(userPrincipalName),
     #             "Digest",
@@ -373,11 +298,7 @@ class UserCmdWdigestTestCase(SambaToolCmdTest):
     #
     def test_Wdigest24(self):
         attribute = "virtualWDigest24"
-        name = "%s@%s" % (USER_NAME, self.dns_domain)
-        expected = calc_digest(name,
-                               "Digest",
-                               self.password)
-        self._testWDigest(attribute, expected)
+        self._testWDigest(attribute, None, True)
 
     # Hash25 MD5(LOWER(userPrincipalName),
     #            "Digest",
@@ -385,11 +306,7 @@ class UserCmdWdigestTestCase(SambaToolCmdTest):
     #
     def test_Wdigest25(self):
         attribute = "virtualWDigest25"
-        name = "%s@%s" % (USER_NAME, self.dns_domain.lower())
-        expected = calc_digest(name.lower(),
-                               "Digest",
-                               self.password)
-        self._testWDigest(attribute, expected)
+        self._testWDigest(attribute, None, True)
 
     # Hash26 MD5(UPPER(userPrincipalName),
     #            "Digest",
@@ -397,11 +314,7 @@ class UserCmdWdigestTestCase(SambaToolCmdTest):
     #
     def test_Wdigest26(self):
         attribute = "virtualWDigest26"
-        name = "%s@%s" % (USER_NAME, self.dns_domain.lower())
-        expected = calc_digest(name.upper(),
-                               "Digest",
-                               self.password)
-        self._testWDigest(attribute, expected)
+        self._testWDigest(attribute, None, True)
     # Hash27 MD5(NETBIOSDomainName\sAMAccountName,
     #            "Digest",
     #            password)
@@ -409,11 +322,7 @@ class UserCmdWdigestTestCase(SambaToolCmdTest):
 
     def test_Wdigest27(self):
         attribute = "virtualWDigest27"
-        name = "%s\\%s" % (self.netbios_domain, USER_NAME)
-        expected = calc_digest(name,
-                               "Digest",
-                               self.password)
-        self._testWDigest(attribute, expected)
+        self._testWDigest(attribute, None, True)
 
     # Hash28 MD5(LOWER(NETBIOSDomainName\sAMAccountName),
     #            "Digest",
@@ -421,11 +330,7 @@ class UserCmdWdigestTestCase(SambaToolCmdTest):
     #
     def test_Wdigest28(self):
         attribute = "virtualWDigest28"
-        name = "%s\\%s" % (self.netbios_domain.lower(), USER_NAME.lower())
-        expected = calc_digest(name,
-                               "Digest",
-                               self.password)
-        self._testWDigest(attribute, expected)
+        self._testWDigest(attribute, None, True)
 
     # Hash29 MD5(UPPER(NETBIOSDomainName\sAMAccountName),
     #            "Digest",
@@ -433,11 +338,7 @@ class UserCmdWdigestTestCase(SambaToolCmdTest):
     #
     def test_Wdigest29(self):
         attribute = "virtualWDigest29"
-        name = "%s\\%s" % (self.netbios_domain.upper(), USER_NAME.upper())
-        expected = calc_digest(name,
-                               "Digest",
-                               self.password)
-        self._testWDigest(attribute, expected)
+        self._testWDigest(attribute, None, True)
 
     def test_Wdigest30(self):
         attribute = "virtualWDigest30"

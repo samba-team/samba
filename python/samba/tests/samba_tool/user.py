@@ -199,7 +199,6 @@ class UserCmdTestCase(SambaToolCmdTest):
         #
         # Primary:Kerberos-Newer-Keys (optional)
         # Primary:Kerberos
-        # Primary:WDigest
         # Primary:CLEARTEXT (optional)
         # Primary:SambaGPG (optional)
         #
@@ -230,11 +229,7 @@ class UserCmdTestCase(SambaToolCmdTest):
 
         (widx, wp) = find_package(sc.sub.packages, "Primary:WDigest",
                                   start_idx=nidx)
-        self.assertIsNotNone(wp, "Primary:WDigest required")
-        self.assertEqual(widx, nidx, "Primary:WDigest at wrong position")
-        nidx = nidx + 1
-        if nidx == pidx:
-            nidx = nidx + 1
+        self.assertIsNone(wp, "Primary:WDigest should not be present")
 
         (cidx, cp) = find_package(sc.sub.packages, "Primary:CLEARTEXT",
                                   start_idx=nidx)

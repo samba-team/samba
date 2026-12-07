@@ -288,7 +288,7 @@ interface drsblobs {
 		 *    ...
 		 *
 		 * 'Primary:WDigest':
-		 *    ...
+		 *    ... No longer stored.
 		 *
 		 * 'Primary:CLEARTEXT':
 		 *    data contains the cleartext password

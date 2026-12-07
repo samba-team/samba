@@ -51,7 +51,7 @@ class PassWordHashGpgmeTests(PassWordHashTests):
         # Check that we got all the expected supplemental credentials
         # And they are in the expected order.
         size = len(sc.sub.packages)
-        self.assertEqual(5, size)
+        self.assertEqual(4, size)
         (pos, package) = get_package(sc, "Primary:Kerberos-Newer-Keys")
         self.assertEqual(1, pos)
         self.assertEqual("Primary:Kerberos-Newer-Keys", package.name)
@@ -60,23 +60,16 @@ class PassWordHashGpgmeTests(PassWordHashTests):
         self.assertEqual(2, pos)
         self.assertEqual("Primary:Kerberos", package.name)
 
-        (pos, wd_package) = get_package(sc, "Primary:WDigest")
-        self.assertEqual(3, pos)
-        self.assertEqual("Primary:WDigest", wd_package.name)
+        wd_package = get_package(sc, "Primary:WDigest")
+        self.assertIsNone(wd_package)
 
         (pos, package) = get_package(sc, "Packages")
-        self.assertEqual(4, pos)
+        self.assertEqual(3, pos)
         self.assertEqual("Packages", package.name)
 
         (pos, package) = get_package(sc, "Primary:SambaGPG")
-        self.assertEqual(5, pos)
+        self.assertEqual(4, pos)
         self.assertEqual("Primary:SambaGPG", package.name)
-
-        # Check that the WDigest values are correct.
-        #
-        digests = ndr_unpack(drsblobs.package_PrimaryWDigestBlob,
-                             binascii.a2b_hex(wd_package.data))
-        self.check_wdigests(digests)
 
     def test_supplementalCredentials_cleartext(self):
         self.add_user(clear_text=True)
@@ -89,7 +82,7 @@ class PassWordHashGpgmeTests(PassWordHashTests):
         # Check that we got all the expected supplemental credentials
         # And they are in the expected order.
         size = len(sc.sub.packages)
-        self.assertEqual(6, size)
+        self.assertEqual(5, size)
         (pos, package) = get_package(sc, "Primary:Kerberos-Newer-Keys")
         self.assertEqual(1, pos)
         self.assertEqual("Primary:Kerberos-Newer-Keys", package.name)
@@ -98,27 +91,20 @@ class PassWordHashGpgmeTests(PassWordHashTests):
         self.assertEqual(2, pos)
         self.assertEqual("Primary:Kerberos", package.name)
 
-        (pos, wd_package) = get_package(sc, "Primary:WDigest")
-        self.assertEqual(3, pos)
-        self.assertEqual("Primary:WDigest", wd_package.name)
+        wd_package = get_package(sc, "Primary:WDigest")
+        self.assertIsNone(wd_package)
 
         (pos, ct_package) = get_package(sc, "Primary:CLEARTEXT")
-        self.assertEqual(4, pos)
+        self.assertEqual(3, pos)
         self.assertEqual("Primary:CLEARTEXT", ct_package.name)
 
         (pos, package) = get_package(sc, "Packages")
-        self.assertEqual(5, pos)
+        self.assertEqual(4, pos)
         self.assertEqual("Packages", package.name)
 
         (pos, package) = get_package(sc, "Primary:SambaGPG")
-        self.assertEqual(6, pos)
+        self.assertEqual(5, pos)
         self.assertEqual("Primary:SambaGPG", package.name)
-
-        # Check that the WDigest values are correct.
-        #
-        digests = ndr_unpack(drsblobs.package_PrimaryWDigestBlob,
-                             binascii.a2b_hex(wd_package.data))
-        self.check_wdigests(digests)
 
         # Check the clear text  value is correct.
         ct = ndr_unpack(drsblobs.package_PrimaryCLEARTEXTBlob,
@@ -196,7 +182,7 @@ class PassWordHashGpgmeTests(PassWordHashTests):
         # Check that we got all the expected supplemental credentials
         # And they are in the expected order.
         size = len(sc.sub.packages)
-        self.assertEqual(6, size)
+        self.assertEqual(5, size)
 
         (pos, package) = get_package(sc, "Primary:Kerberos-Newer-Keys")
         self.assertEqual(1, pos)
@@ -206,27 +192,20 @@ class PassWordHashGpgmeTests(PassWordHashTests):
         self.assertEqual(2, pos)
         self.assertEqual("Primary:Kerberos", package.name)
 
-        (pos, wp_package) = get_package(sc, "Primary:WDigest")
-        self.assertEqual(3, pos)
-        self.assertEqual("Primary:WDigest", wp_package.name)
+        wp_package = get_package(sc, "Primary:WDigest")
+        self.assertIsNone(wp_package)
 
         (pos, up_package) = get_package(sc, "Primary:userPassword")
-        self.assertEqual(4, pos)
+        self.assertEqual(3, pos)
         self.assertEqual("Primary:userPassword", up_package.name)
 
         (pos, package) = get_package(sc, "Packages")
-        self.assertEqual(5, pos)
+        self.assertEqual(4, pos)
         self.assertEqual("Packages", package.name)
 
         (pos, package) = get_package(sc, "Primary:SambaGPG")
-        self.assertEqual(6, pos)
+        self.assertEqual(5, pos)
         self.assertEqual("Primary:SambaGPG", package.name)
-
-        # Check that the WDigest values are correct.
-        #
-        digests = ndr_unpack(drsblobs.package_PrimaryWDigestBlob,
-                             binascii.a2b_hex(wp_package.data))
-        self.check_wdigests(digests)
 
         # Check that the userPassword hashes are computed correctly
         # Expect three hashes to be calculated
@@ -249,7 +228,7 @@ class PassWordHashGpgmeTests(PassWordHashTests):
         # Check that we got all the expected supplemental credentials
         # And they are in the expected order.
         size = len(sc.sub.packages)
-        self.assertEqual(6, size)
+        self.assertEqual(5, size)
 
         (pos, package) = get_package(sc, "Primary:Kerberos-Newer-Keys")
         self.assertEqual(1, pos)
@@ -259,27 +238,20 @@ class PassWordHashGpgmeTests(PassWordHashTests):
         self.assertEqual(2, pos)
         self.assertEqual("Primary:Kerberos", package.name)
 
-        (pos, wp_package) = get_package(sc, "Primary:WDigest")
-        self.assertEqual(3, pos)
-        self.assertEqual("Primary:WDigest", wp_package.name)
+        wp_package = get_package(sc, "Primary:WDigest")
+        self.assertIsNone(wp_package)
 
         (pos, up_package) = get_package(sc, "Primary:userPassword")
-        self.assertEqual(4, pos)
+        self.assertEqual(3, pos)
         self.assertEqual("Primary:userPassword", up_package.name)
 
         (pos, package) = get_package(sc, "Packages")
-        self.assertEqual(5, pos)
+        self.assertEqual(4, pos)
         self.assertEqual("Packages", package.name)
 
         (pos, package) = get_package(sc, "Primary:SambaGPG")
-        self.assertEqual(6, pos)
+        self.assertEqual(5, pos)
         self.assertEqual("Primary:SambaGPG", package.name)
-
-        # Check that the WDigest values are correct.
-        #
-        digests = ndr_unpack(drsblobs.package_PrimaryWDigestBlob,
-                             binascii.a2b_hex(wp_package.data))
-        self.check_wdigests(digests)
 
         # Check that the userPassword hashes are computed correctly
         # Expect three hashes to be calculated

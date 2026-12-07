@@ -119,11 +119,5 @@ class PassWordHashLDAPTests(PassWordHashTests):
 
         sc = self.get_supplemental_creds_drs()
 
-        (pos, package) = get_package(sc, "Primary:WDigest")
-        self.assertEqual("Primary:WDigest", package.name)
-
-        # Check that the WDigest values are correct.
-        #
-        digests = ndr_unpack(drsblobs.package_PrimaryWDigestBlob,
-                             binascii.a2b_hex(package.data))
-        self.check_wdigests(digests)
+        package = get_package(sc, "Primary:WDigest")
+        self.assertIsNone(package)
