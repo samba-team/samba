@@ -21,6 +21,9 @@ set -e
 
 ctdb_test_init
 
+echo "Stall vacuuming on all nodes"
+ctdb_onnode -p all "setvar VacuumInterval 99999"
+
 db="ro_vacuum_test.tdb"
 key="test1"
 
