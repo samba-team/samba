@@ -363,10 +363,15 @@ ssize_t xattr_tdb_listattr(struct db_context *db_ctx,
 		len += (tmp + 1);
 	}
 
+	if (size == 0) {
+		TALLOC_FREE(frame);
+		return len;
+	}
+
 	if (len > size) {
 		TALLOC_FREE(frame);
 		errno = ERANGE;
-		return len;
+		return -1;
 	}
 
 	len = 0;
