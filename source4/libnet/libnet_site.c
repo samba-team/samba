@@ -75,7 +75,7 @@ NTSTATUS libnet_FindSite(TALLOC_CTX *ctx, struct libnet_context *lctx, struct li
 					.acct_ctrl = -1,
 				},
 				1, /* wanted_servers */
-				tevent_timeval_current_ofs(2, 0), /* timeout */
+				tevent_timeval_current_ofs(6, 0), /* timeout */
 				&responses);
 
 	if (NT_STATUS_IS_OK(status)) {

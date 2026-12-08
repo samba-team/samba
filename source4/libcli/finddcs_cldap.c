@@ -289,7 +289,7 @@ static void finddcs_cldap_next_server(struct finddcs_cldap_state *state)
 			.required_flags = state->minimum_dc_flags,
 		},
 		1, /* min_servers */
-		tevent_timeval_current_ofs(2, 0));
+		tevent_timeval_current_ofs(6, 0));
 	if (tevent_req_nomem(subreq, state->req)) {
 		return;
 	}

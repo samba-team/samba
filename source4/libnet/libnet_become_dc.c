@@ -775,7 +775,7 @@ static void becomeDC_send_cldap(struct libnet_BecomeDC_state *s)
 					  .hostname = s->dest_dsa.netbios_name,
 				  },
 				  1, /* min_servers */
-				  tevent_timeval_current_ofs(2,
+				  tevent_timeval_current_ofs(6,
 							     0)); /* timeout */
 
 	if (composite_nomem(req, c)) return;

@@ -722,7 +722,7 @@ static NTSTATUS test_netlogon_ping(void *data,
 					.domain_guid = pguid,
 				},
 				1,
-				tevent_timeval_current_ofs(2, 0),
+				tevent_timeval_current_ofs(6, 0),
 				&responses);
 	if (!NT_STATUS_IS_OK(status)) {
 		return status;
