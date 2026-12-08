@@ -955,6 +955,10 @@ for env in ["fileserver"]:
                   [os.path.join(samba3srcdir, "script/tests/test_fruit_resource_stream.sh"),
                   '$SERVER', 'fruit_resource_stream', '$USERNAME', '$PASSWORD',
                   '$LOCAL_PATH/fruit_resource_stream', smbclient3])
+    plantestsuite("samba3.blackbox.streams_xattr_many_names", env,
+                  [os.path.join(samba3srcdir, "script/tests/test_streams_xattr_many_names.sh"),
+                  '$SERVER', 'streams_xattr', '$USERNAME', '$PASSWORD',
+                  '$PREFIX', smbclient3])
 
 plantestsuite("samba3.blackbox.smbclient_old_dir", "fileserver_smb1",
               [os.path.join(samba3srcdir,
