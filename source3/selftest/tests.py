@@ -611,6 +611,14 @@ plantestsuite(
      binpath("vfstest"),
      "$PREFIX",
      configuration])
+plantestsuite(
+    "samba.vfstest.xattr_tdb_ignore_user_xattr",
+    "nt4_dc:local",
+    [os.path.join(samba3srcdir,
+                  "script/tests/vfstest-xattr-tdb-ignore-user/run.sh"),
+     binpath("vfstest"),
+     "$PREFIX",
+     configuration])
 plantestsuite("samba.vfstest.catia", "nt4_dc:local", [os.path.join(samba3srcdir, "script/tests/vfstest-catia/run.sh"), binpath("vfstest"), "$PREFIX", configuration])
 plantestsuite(
     "samba.vfstest.full_audit_segfault",
