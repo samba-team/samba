@@ -306,12 +306,27 @@ static ssize_t xattr_tdb_flistxattr(struct vfs_handle_struct *handle,
 	if (ret == -1) {
 		return -1;
 	}
-	if (ret == size) {
-		return ret;
-	}
 	if (!config->ignore_user_xattr) {
 		return ret;
 	}
+
+	/* With no room left, the backend can only report its length */
+	if (size == 0 || ret == size) {
+		backend_size = SMB_VFS_NEXT_FLISTXATTR(handle, fsp, NULL, 0);
+		if (backend_size == -1) {
+			return -1;
+		}
+		if (size != 0 && backend_size != 0) {
+			errno = ERANGE;
+			return -1;
+		}
+		return ret + backend_size;
+	}
+
+	/*
+	 * xattr_tdb_listattr() returns -1 with ERANGE for a nonzero
+	 * buffer that is too small to hold the TDB names.
+	 */
 	SMB_ASSERT(ret < size);
 
 	backend_size = SMB_VFS_NEXT_FLISTXATTR(
