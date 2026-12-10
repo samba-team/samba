@@ -1689,13 +1689,20 @@ static NTSTATUS ldapsrv_packet_check(
 	struct ldapsrv_connection *conn = private_data;
 	int result = LDB_SUCCESS;
 
+	*packet_size = 0;
 	ret = ldap_full_packet(stream, private_data, blob, packet_size);
-	if (!NT_STATUS_IS_OK(ret)) {
-		return ret;
-	}
+
+	/*
+	 * With STATUS_MORE_ENTRIES, tstream_read_pdu_blob_done()
+	 * allocates *packet_size bytes: check the limits before that
+	 */
 	result = ldapsrv_check_packet_size(conn, *packet_size);
 	if (result != LDAP_SUCCESS) {
 		return NT_STATUS_LDAP(result);
+	}
+
+	if (!NT_STATUS_IS_OK(ret)) {
+		return ret;
 	}
 	return NT_STATUS_OK;
 }
