@@ -1614,6 +1614,14 @@ static int ctdb_rec_data_pull_data(uint8_t *buf, size_t buflen,
 	data->dptr = buf+offset;
 	offset += data->dsize;
 
+	/*
+	 * Other parsers step to the next record by the length, so it
+	 * must match what we parsed
+	 */
+	if (offset != len) {
+		return EMSGSIZE;
+	}
+
 	*npull = offset;
 	return 0;
 }

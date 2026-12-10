@@ -108,6 +108,37 @@ static void test_ctdb_rec_buffer_traverse_short_record(void)
 	assert(ret == EMSGSIZE);
 }
 
+/*
+ * A record length longer than key and data used to be accepted,
+ * ctdb_rec_buffer_traverse() then started the next record inside the
+ * current one
+ */
+static void test_ctdb_rec_buffer_traverse_long_record(void)
+{
+	/* length, reqid, keylen, datalen, 4 bytes of key and data */
+	uint32_t buf[5] = {};
+	struct ctdb_rec_buffer recbuf = {
+		.count = 1,
+		.buf = (uint8_t *)buf,
+		.buflen = sizeof(buf),
+	};
+	size_t length;
+	int ret;
+
+	/* Key and data fill 2 of the 4 bytes */
+	buf[0] = sizeof(buf);
+	buf[2] = 1;
+	buf[3] = 1;
+	ret = ctdb_rec_buffer_traverse(&recbuf, NULL, &length);
+	assert(ret == EMSGSIZE);
+
+	/* Key and data fill all 4 bytes */
+	buf[3] = 3;
+	ret = ctdb_rec_buffer_traverse(&recbuf, NULL, &length);
+	assert(ret == 0);
+	assert(length == sizeof(buf));
+}
+
 static void test_ctdb_rec_buffer_read_write(void)
 {
 	TALLOC_CTX *mem_ctx = talloc_new(NULL);
@@ -405,6 +436,7 @@ int main(int argc, const char *argv[])
 {
 	/* These do not depend on random data, so only run them once */
 	test_ctdb_rec_buffer_read_pipe();
+	test_ctdb_rec_buffer_traverse_long_record();
 	test_ctdb_rec_buffer_write_error();
 
 	protocol_test_iterate(argc, argv, protocol_types_test);
