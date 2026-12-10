@@ -1552,10 +1552,12 @@ void ctdb_rec_data_push(struct ctdb_rec_data *in, uint8_t *buf, size_t *npush)
 	*npush = offset;
 }
 
-static int ctdb_rec_data_pull_data(uint8_t *buf, size_t buflen,
-				   uint32_t *reqid,
-				   TDB_DATA *key, TDB_DATA *data,
-				   size_t *npull)
+int ctdb_rec_data_pull_data(uint8_t *buf,
+			    size_t buflen,
+			    uint32_t *reqid,
+			    TDB_DATA *key,
+			    TDB_DATA *data,
+			    size_t *npull)
 {
 	size_t offset = 0, np;
 	size_t len;
