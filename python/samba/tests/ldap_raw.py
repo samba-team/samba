@@ -590,9 +590,7 @@ class RawLdapTest(TestCase):
         # Unauthenticated packet length
         self.assertEqual(256001, len(packet))
 
-        self.send(packet)
-        data = self.recv()
-        self.assertIsNone(data)
+        self.assert_dropped(packet)
 
     def test_unauthenticated_delete_at_limit(self):
         """
@@ -661,9 +659,7 @@ class RawLdapTest(TestCase):
         # unauthenticated packet length
         self.assertEqual(256001, len(packet))
 
-        self.send(packet)
-        data = self.recv()
-        self.assertIsNone(data)
+        self.assert_dropped(packet)
 
     def test_authenticated_delete_at_limit(self):
         """
@@ -736,9 +732,7 @@ class RawLdapTest(TestCase):
         # maximum authenticated packet length currently 16MiB
         self.assertEqual(16 * 1024 * 1024 + 1, len(packet))
 
-        self.send(packet)
-        data = self.recv()
-        self.assertIsNone(data)
+        self.assert_dropped(packet)
 
     def assert_dropped(self, packet):
         """
