@@ -129,6 +129,7 @@ static NTSTATUS nbtd_netlogon_samlogon(
 	struct dom_sid *sid = NULL;
 	struct nbt_netlogon_response *response = NULL;
 	char *reply_mailslot = NULL;
+	const char *user_name = NULL;
 	NTSTATUS status;
 
 	/* only answer getdc requests on the PDC or LOGON names */
@@ -155,10 +156,11 @@ static NTSTATUS nbtd_netlogon_samlogon(
 		return NT_STATUS_NO_MEMORY;
 	}
 	response->response_type = NETLOGON_SAMLOGON;
+	user_name = talloc_move(response, &netlogon->req.logon.user_name);
 
 	status = fill_netlogon_samlogon_response(
 		samctx, response, NULL, dst_name->name, sid, NULL,
-		netlogon->req.logon.user_name,
+		user_name,
 		netlogon->req.logon.acct_control, src->addr,
 		netlogon->req.logon.nt_version, nbtsrv->task->lp_ctx,
 		&response->data.samlogon, false);
@@ -242,6 +244,7 @@ static NTSTATUS nbtd_mailslot_netlogon_reply(
 
 	*presponse = response;
 	*preply_mailslot = reply_mailslot;
+	TALLOC_FREE(netlogon);
 	return NT_STATUS_OK;
 
 failed:
