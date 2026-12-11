@@ -34,44 +34,6 @@
 #include <err.h>
 
 static void
-print_addr(krb5_context context, const char *addr)
-{
-    krb5_addresses addresses;
-    krb5_error_code ret;
-    char buf[38];
-    char buf2[1000];
-    size_t len;
-    int i;
-
-    ret = krb5_parse_address(context, addr, &addresses);
-    if (ret)
-	krb5_err(context, 1, ret, "krb5_parse_address");
-
-    if (addresses.len < 1)
-	krb5_err(context, 1, ret, "too few addresses");
-
-    for (i = 0; i < addresses.len; i++) {
-	krb5_print_address(&addresses.val[i], buf, sizeof(buf), &len);
-#if 0
-	printf("addr %d: %s (%d/%d)\n", i, buf, (int)len, (int)strlen(buf));
-#endif
-	if (strlen(buf) > sizeof(buf))
-	    krb5_err(context, 1, ret, "len %d larger then buf %d",
-		     (int)strlen(buf), (int)sizeof(buf));
-	krb5_print_address(&addresses.val[i], buf2, sizeof(buf2), &len);
-#if 0
-	printf("addr %d: %s (%d/%d)\n", i, buf2, (int)len, (int)strlen(buf2));
-#endif
-	if (strlen(buf2) > sizeof(buf2))
-	    krb5_err(context, 1, ret, "len %d larger then buf %d",
-		     (int)strlen(buf2), (int)sizeof(buf2));
-
-    }
-    krb5_free_addresses(context, &addresses);
-
-}
-
-static void
 truncated_addr(krb5_context context, const char *addr,
 	       size_t truncate_len, size_t outlen)
 {
@@ -129,37 +91,101 @@ check_truncation(krb5_context context, const char *addr)
 	truncated_addr(context, addr, i, len);
 }
 
+/*
+ * The RANGE: address syntax and its internal address type (-100) have been
+ * removed.  Make sure that RANGE: strings no longer parse.
+ */
 static void
-match_addr(krb5_context context, const char *range_addr,
-	   const char *one_addr, int match)
+check_no_range(krb5_context context, const char *addr)
 {
-    krb5_addresses range, one;
+    krb5_addresses addresses;
+
+    if (_krb5_parse_address_no_lookup(context, addr, &addresses) == 0)
+	krb5_errx(context, 1, "%s should not parse", addr);
+}
+
+/*
+ * Addresses of type -100 (formerly the internal RANGE: type) arriving off
+ * the wire used to have their contents interpreted as a C structure with
+ * pointers.  Make sure they're now treated as opaque octet strings.
+ */
+static void
+check_opaque_type(krb5_context context, int addr_type, size_t datalen,
+		  int known_type)
+{
+    krb5_address a, b, c;
     krb5_error_code ret;
+    char buf[64];
+    size_t len;
 
-    ret = krb5_parse_address(context, range_addr, &range);
+    memset(&a, 0, sizeof(a));
+    memset(&c, 0, sizeof(c));
+    a.addr_type = addr_type;
+    if (krb5_data_alloc(&a.address, datalen))
+	krb5_errx(context, 1, "out of memory");
+    memset(a.address.data, 0x41, datalen);
+    b = a;
+
+    ret = krb5_print_address(&a, buf, sizeof(buf), &len);
+    if (ret == 0 && strncmp(buf, "TYPE_", sizeof("TYPE_") - 1) != 0)
+	krb5_errx(context, 1, "type %d printed as %s", addr_type, buf);
+    /*
+     * Unknown address types never compare equal (krb5_address_order() returns
+     * KRB5_PROG_ATYPE_NOSUPP); we only care that comparing doesn't crash.
+     */
+    if (krb5_address_compare(context, &a, &b) != known_type)
+	krb5_errx(context, 1, "type %d address compared %sequal to itself",
+		  addr_type, known_type ? "un" : "");
+    ret = krb5_copy_address(context, &a, &c);
     if (ret)
-	krb5_err(context, 1, ret, "krb5_parse_address");
+	krb5_err(context, 1, ret, "krb5_copy_address");
+    if (krb5_address_compare(context, &a, &c) != known_type)
+	krb5_errx(context, 1, "type %d address compared wrongly to its copy",
+		  addr_type);
+    krb5_free_address(context, &c);
+    krb5_free_address(context, &a);
+}
 
-    if (range.len != 1)
-	krb5_err(context, 1, ret, "wrong num of addresses");
+/*
+ * ADDRPORT addresses (used in KRB-CRED s-address/r-address) must still
+ * compare correctly even though the type no longer has a print method.
+ */
+static void
+check_addrport(krb5_context context)
+{
+    krb5_addresses addrs;
+    krb5_address *ap1, *ap2, *ap3;
+    krb5_error_code ret;
+    char buf[128];
+    size_t len;
 
-    ret = krb5_parse_address(context, one_addr, &one);
+    ret = _krb5_parse_address_no_lookup(context, "IPv4:127.0.0.1", &addrs);
+    if (ret || addrs.len != 1)
+	krb5_errx(context, 1, "could not parse IPv4:127.0.0.1");
+
+    if ((ret = krb5_make_addrport(context, &ap1, &addrs.val[0], 88)) ||
+	(ret = krb5_make_addrport(context, &ap2, &addrs.val[0], 88)) ||
+	(ret = krb5_make_addrport(context, &ap3, &addrs.val[0], 89)))
+	krb5_err(context, 1, ret, "krb5_make_addrport");
+
+    if (!krb5_address_compare(context, ap1, ap2))
+	krb5_errx(context, 1, "identical ADDRPORT addresses don't compare equal");
+    if (krb5_address_compare(context, ap1, ap3))
+	krb5_errx(context, 1, "ADDRPORT addresses with different ports compare equal");
+
+    ret = krb5_print_address(ap1, buf, sizeof(buf), &len);
     if (ret)
-	krb5_err(context, 1, ret, "krb5_parse_address");
+	krb5_err(context, 1, ret, "krb5_print_address(ADDRPORT)");
+    if (strncmp(buf, "TYPE_256:", sizeof("TYPE_256:") - 1) != 0)
+	krb5_errx(context, 1, "ADDRPORT printed as %s", buf);
 
-    if (one.len != 1)
-	krb5_err(context, 1, ret, "wrong num of addresses");
-
-    if (krb5_address_order(context, &range.val[0], &one.val[0]) == 0) {
-	if (!match)
-	    krb5_errx(context, 1, "match when one shouldn't be");
-    } else {
-	if (match)
-	    krb5_errx(context, 1, "no match when one should be");
-    }
-
-    krb5_free_addresses(context, &range);
-    krb5_free_addresses(context, &one);
+    krb5_free_address(context, ap1);
+    krb5_free_address(context, ap2);
+    krb5_free_address(context, ap3);
+    free(ap1);
+    free(ap2);
+    free(ap3);
+    krb5_free_addresses(context, &addrs);
 }
 
 #ifdef _MSC_VER
@@ -203,19 +229,7 @@ main(int argc, char **argv)
     if (ret)
 	errx (1, "krb5_init_context failed: %d", ret);
 
-    print_addr(context, "RANGE:127.0.0.0/8");
-    print_addr(context, "RANGE:127.0.0.0/24");
-    print_addr(context, "RANGE:IPv4:127.0.0.0-IPv4:127.0.0.255");
-    print_addr(context, "RANGE:130.237.237.4/29");
-#ifdef HAVE_IPV6
-    print_addr(context, "RANGE:2001:db8:1:2:3:4:1428:7ab/64");
-    print_addr(context, "RANGE:IPv6:fe80::209:6bff:fea0:e522/64");
-    print_addr(context, "RANGE:IPv6:fe80::-IPv6:fe80::ffff:ffff:ffff:ffff");
-    print_addr(context, "RANGE:fe80::-fe80::ffff:ffff:ffff:ffff");
-#endif
-
     check_truncation(context, "IPv4:127.0.0.0");
-    check_truncation(context, "RANGE:IPv4:127.0.0.0-IPv4:127.0.0.255");
 #ifdef HAVE_IPV6
     check_truncation(context, "IPv6:::");
     check_truncation(context, "IPv6:::1");
@@ -224,14 +238,21 @@ main(int argc, char **argv)
     check_truncation(context, "IPv6:fe80::ffff:ffff:ffff:ffff");
 #endif
 
-    match_addr(context, "RANGE:127.0.0.0/8", "inet:127.0.0.0", 1);
-    match_addr(context, "RANGE:127.0.0.0/8", "inet:127.255.255.255", 1);
-    match_addr(context, "RANGE:127.0.0.0/8", "inet:128.0.0.0", 0);
+    check_no_range(context, "RANGE:127.0.0.0/8");
+    check_no_range(context, "RANGE:IPv4:127.0.0.0-IPv4:127.0.0.255");
+#ifdef HAVE_IPV6
+    check_no_range(context, "RANGE:IPv6:fe80::-IPv6:fe80::ffff:ffff:ffff:ffff");
+#endif
 
-    match_addr(context, "RANGE:130.237.237.8/29", "inet:130.237.237.7", 0);
-    match_addr(context, "RANGE:130.237.237.8/29", "inet:130.237.237.8", 1);
-    match_addr(context, "RANGE:130.237.237.8/29", "inet:130.237.237.15", 1);
-    match_addr(context, "RANGE:130.237.237.8/29", "inet:130.237.237.16", 0);
+    /* Short, struct-sized, and long contents for the old RANGE: type */
+    check_opaque_type(context, -100, 1, 0);
+    check_opaque_type(context, -100, 48, 0);
+    check_opaque_type(context, -100, 200, 0);
+    /* Short and malformed ADDRPORT contents */
+    check_opaque_type(context, KRB5_ADDRESS_ADDRPORT, 1, 1);
+    check_opaque_type(context, KRB5_ADDRESS_ADDRPORT, 16, 1);
+
+    check_addrport(context);
 
     krb5_free_context(context);
 
