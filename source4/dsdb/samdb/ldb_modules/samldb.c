@@ -189,6 +189,7 @@ static int samldb_get_single_valued_attr(struct ldb_context *ldb,
 	*value = NULL;
 
 	ret = dsdb_get_expected_new_values(ac,
+					   ldb,
 					   ac->msg,
 					   attr,
 					   &el,
@@ -546,6 +547,7 @@ static int samldb_sam_accountname_valid_check(struct samldb_ctx *ac)
 	struct ldb_message_element *el = NULL;
 
 	ret = dsdb_get_expected_new_values(ac,
+					   ldb,
 					   ac->msg,
 					   "sAMAccountName",
 					   &el,
@@ -753,6 +755,7 @@ static int samldb_schema_add_handle_linkid(struct samldb_ctx *ac)
 	schema_dn = ldb_get_schema_basedn(ldb);
 
 	ret = dsdb_get_expected_new_values(ac,
+					   ldb,
 					   ac->msg,
 					   "linkID",
 					   &el,
@@ -921,6 +924,7 @@ static int samldb_schema_add_handle_mapiid(struct samldb_ctx *ac)
 	schema_dn = ldb_get_schema_basedn(ldb);
 
 	ret = dsdb_get_expected_new_values(ac,
+					   ldb,
 					   ac->msg,
 					   "mAPIID",
 					   &el,
@@ -2215,6 +2219,7 @@ static int samldb_prim_group_change(struct samldb_ctx *ac)
 	unsigned group_type;
 
 	ret = dsdb_get_expected_new_values(ac,
+					   ldb,
 					   ac->msg,
 					   "primaryGroupID",
 					   &el,
@@ -2908,6 +2913,7 @@ static int samldb_user_account_control_change(struct samldb_ctx *ac)
 	bool new_is_critical = false;
 
 	ret = dsdb_get_expected_new_values(ac,
+					   ldb,
 					   ac->msg,
 					   "userAccountControl",
 					   &el,
@@ -3196,6 +3202,7 @@ static int samldb_pwd_last_set_change(struct samldb_ctx *ac)
 	};
 
 	ret = dsdb_get_expected_new_values(ac,
+					   ldb,
 					   ac->msg,
 					   "pwdLastSet",
 					   &el,
@@ -3258,6 +3265,7 @@ static int samldb_lockout_time(struct samldb_ctx *ac)
 	int ret;
 
 	ret = dsdb_get_expected_new_values(ac,
+					   ldb,
 					   ac->msg,
 					   "lockoutTime",
 					   &el,
@@ -3314,6 +3322,7 @@ static int samldb_group_type_change(struct samldb_ctx *ac)
 	const char * const attrs[] = { "groupType", NULL };
 
 	ret = dsdb_get_expected_new_values(ac,
+					   ldb,
 					   ac->msg,
 					   "groupType",
 					   &el,
@@ -4137,6 +4146,7 @@ static int samldb_service_principal_names_change(struct samldb_ctx *ac)
 	int ret;
 
 	ret = dsdb_get_expected_new_values(ac,
+					   ldb,
 					   ac->msg,
 					   "dNSHostName",
 					   &el,
@@ -4145,6 +4155,7 @@ static int samldb_service_principal_names_change(struct samldb_ctx *ac)
 		return ret;
 	}
 	ret = dsdb_get_expected_new_values(ac,
+					   ldb,
 					   ac->msg,
 					   "sAMAccountName",
 					   &el2,
@@ -4392,6 +4403,7 @@ static int samldb_fsmo_role_owner_check(struct samldb_ctx *ac)
 	struct ldb_result *res;
 	int ret;
 	ret = dsdb_get_expected_new_values(ac,
+					   ldb,
 					   ac->msg,
 					   "fSMORoleOwner",
 					   &el,

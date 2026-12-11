@@ -1569,7 +1569,21 @@ void dsdb_req_chain_debug(struct ldb_request *req, int level)
  * before the message is finished.
  */
 
+/*
+ * dsdb_get_expected_new_values() is only used for single-valued
+ * attributes, more values than this in one message are never
+ * legitimate. A delete with values compares each of its values with
+ * each value collected so far, so this also limits the work a single
+ * request can cause.
+ *
+ * Windows has no such limit for modify requests, MaxValRange of
+ * [MS-ADTS] 3.1.1.3.4.6 (the maximum number of values returned for an
+ * attribute in a search, 1500 by default) was used as the reference.
+ */
+#define DSDB_EXPECTED_NEW_VALUES_MAX_VALUES 1500
+
 int dsdb_get_expected_new_values(TALLOC_CTX *mem_ctx,
+				 struct ldb_context *ldb,
 				 const struct ldb_message *msg,
 				 const char *attr_name,
 				 struct ldb_message_element **el,
@@ -1578,8 +1592,11 @@ int dsdb_get_expected_new_values(TALLOC_CTX *mem_ctx,
 	unsigned int i;
 	unsigned int el_count = 0;
 	unsigned int val_count = 0;
+	size_t all_count = 0;
 	struct ldb_val *v = NULL;
 	struct ldb_message_element *_el = NULL;
+	const struct ldb_schema_attribute *a = NULL;
+
 	*el = NULL;
 
 	if (operation != LDB_ADD && operation != LDB_MODIFY) {
@@ -1591,6 +1608,16 @@ int dsdb_get_expected_new_values(TALLOC_CTX *mem_ctx,
 	for (i = 0; i < msg->num_elements; i++) {
 		if (ldb_attr_cmp(msg->elements[i].name, attr_name) == 0) {
 			unsigned int tmp;
+
+			all_count += msg->elements[i].num_values;
+			if (all_count > DSDB_EXPECTED_NEW_VALUES_MAX_VALUES) {
+				ldb_asprintf_errstring(
+					ldb,
+					"too many values for attribute '%s'",
+					attr_name);
+				return LDB_ERR_ADMIN_LIMIT_EXCEEDED;
+			}
+
 			if ((operation == LDB_MODIFY) &&
 			    (LDB_FLAG_MOD_TYPE(msg->elements[i].flags)
 						== LDB_FLAG_MOD_DELETE)) {
@@ -1645,6 +1672,8 @@ int dsdb_get_expected_new_values(TALLOC_CTX *mem_ctx,
 		return LDB_SUCCESS;
 	}
 
+	a = ldb_schema_attribute_by_name(ldb, attr_name);
+
 	_el->values = talloc_array(_el, struct ldb_val, val_count);
 	if (_el->values == NULL) {
 		talloc_free(_el);
@@ -1655,60 +1684,130 @@ int dsdb_get_expected_new_values(TALLOC_CTX *mem_ctx,
 	v = _el->values;
 
 	for (i = 0; i < msg->num_elements; i++) {
-		if (ldb_attr_cmp(msg->elements[i].name, attr_name) == 0) {
-			const struct ldb_message_element *tmp_el = &msg->elements[i];
-			unsigned int mod_type =
-				LDB_FLAG_MOD_TYPE(tmp_el->flags);
+		const struct ldb_message_element *tmp_el = &msg->elements[i];
+		unsigned int mod_type = LDB_FLAG_MOD_TYPE(tmp_el->flags);
+		int cmp;
 
-			/* A replace wipes all previous operations */
-			if (operation == LDB_MODIFY &&
-			    mod_type == LDB_FLAG_MOD_REPLACE)
-			{
-				v = _el->values;
-				memcpy(v,
-				       tmp_el->values,
-				       tmp_el->num_values * sizeof(*v));
-				v += tmp_el->num_values;
-				_el->num_values = tmp_el->num_values;
-				continue;
-			}
+		cmp = ldb_attr_cmp(tmp_el->name, attr_name);
+		if (cmp != 0) {
+			continue;
+		}
 
-			/*
-			 * Unconstrained delete wipes all values, even
-			 * those previous to us in this modify
-			 */
-			if (operation == LDB_MODIFY &&
-			    mod_type == LDB_FLAG_MOD_DELETE &&
-			    tmp_el->num_values == 0)
-			{
-				v = _el->values;
-				_el->num_values = 0;
-				continue;
-			}
-
-			/*
-			 * We can't really know what this was
-			 * deleting, it could delete something in the
-			 * adds/replaces before us, or what was in the
-			 * DB, leave the values we have already added.
-			 *
-			 * This is unsafe, but we can't do anything
-			 * better with the information we have.
-			 */
-			if (operation == LDB_MODIFY &&
-			    mod_type == LDB_FLAG_MOD_DELETE)
-			{
-				continue;
-			}
-			if (tmp_el->values == NULL || tmp_el->num_values == 0) {
-				continue;
-			}
+		/* A replace wipes all previous operations */
+		if (operation == LDB_MODIFY &&
+		    mod_type == LDB_FLAG_MOD_REPLACE)
+		{
+			v = _el->values;
 			memcpy(v,
 			       tmp_el->values,
 			       tmp_el->num_values * sizeof(*v));
 			v += tmp_el->num_values;
-			_el->num_values += tmp_el->num_values;
+			_el->num_values = tmp_el->num_values;
+			continue;
 		}
+
+		/*
+		 * Unconstrained delete wipes all values, even
+		 * those previous to us in this modify
+		 */
+		if (operation == LDB_MODIFY &&
+		    mod_type == LDB_FLAG_MOD_DELETE &&
+		    tmp_el->num_values == 0)
+		{
+			v = _el->values;
+			_el->num_values = 0;
+			continue;
+		}
+
+		/*
+		 * We can't really know what this was
+		 * deleting, it could delete something in the
+		 * adds/replaces before us, or what was in the
+		 * DB, leaving the values we have already added.
+		 *
+		 * However do our best, remove any adds from
+		 * earlier in this operation.
+		 *
+		 * This should cover things pretty well, and
+		 * we can't do anything better with the
+		 * information we have, the caller should
+		 * further check for a single value if
+		 * extracting only one value.
+		 */
+		if (operation == LDB_MODIFY &&
+		    mod_type == LDB_FLAG_MOD_DELETE)
+		{
+			unsigned int j;
+
+			/*
+			 * This needs to match the core
+			 * ldb_kv_msg_delete_element() routine
+			 */
+			for (j = 0; j < tmp_el->num_values; j++) {
+				unsigned int k;
+
+				for (k = 0; k < _el->num_values; k++) {
+					bool matched = false;
+
+					if (a->syntax->operator_fn != NULL) {
+						int ret;
+
+						ret = a->syntax->operator_fn(
+							ldb,
+							LDB_OP_EQUALITY,
+							a,
+							&tmp_el->values[j],
+							&_el->values[k],
+							&matched);
+						if (ret != LDB_SUCCESS) {
+							talloc_free(_el);
+							return ret;
+						}
+					} else {
+						cmp = a->syntax->comparison_fn(
+							ldb,
+							ldb,
+							&tmp_el->values[j],
+							&_el->values[k]);
+						matched = (cmp == 0);
+					}
+
+					if (!matched) {
+						continue;
+					}
+
+					ARRAY_DEL_ELEMENT(_el->values,
+							  k,
+							  _el->num_values);
+					_el->num_values--;
+
+					/*
+					 * Not interested in duplicates:
+					 * it should not be here in a
+					 * canonicalised message, so do
+					 * not look for this value any
+					 * longer.
+					 */
+					break;
+				}
+			}
+
+			/*
+			 * Values were removed, the following values
+			 * have to be appended after the remaining ones.
+			 */
+			v = &_el->values[_el->num_values];
+			continue;
+		}
+
+		if (tmp_el->values == NULL || tmp_el->num_values == 0) {
+			continue;
+		}
+		memcpy(v,
+		       tmp_el->values,
+		       tmp_el->num_values * sizeof(*v));
+		v += tmp_el->num_values;
+		_el->num_values += tmp_el->num_values;
 	}
 
 	*el = _el;
