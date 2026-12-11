@@ -245,6 +245,7 @@ static int password_hash_bypass(struct ldb_module *module, struct ldb_request *r
 
 #define GET_VALUES(el, attr) do {  \
 	ret = dsdb_get_expected_new_values(request,		\
+					   ldb,			\
 					   msg,			\
 					   attr,		\
 					   &el,			\
