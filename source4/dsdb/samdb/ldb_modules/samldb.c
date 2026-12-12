@@ -2265,6 +2265,18 @@ static int samldb_prim_group_change(struct samldb_ctx *ac)
 		return ldb_operr(ldb);
 	}
 
+	/*
+	 * Critical to get correct value below in
+	 * ldb_msg_find_attr_as_uint()
+	 */
+	if (el->num_values > 1) {
+		ldb_asprintf_errstring(
+			ldb,
+			"samldb: 'primaryGroupID' has %u values, should be single-valued!",
+			el->num_values);
+		return LDB_ERR_CONSTRAINT_VIOLATION;
+	}
+
 	/* Finds out the DN of the new primary group
 	 * Notice: in order to parse the primary group ID correctly we create
 	 * a temporary message here. */
@@ -2930,6 +2942,18 @@ static int samldb_user_account_control_change(struct samldb_ctx *ac)
 		return LDB_ERR_UNWILLING_TO_PERFORM;
 	}
 
+	/*
+	 * Critical to get correct value below in
+	 * ldb_msg_find_attr_as_uint()
+	 */
+	if (el->num_values > 1) {
+		ldb_asprintf_errstring(
+			ldb,
+			"samldb: 'userAccountControl' has %u values, should be single-valued!",
+			el->num_values);
+		return LDB_ERR_CONSTRAINT_VIOLATION;
+	}
+
 	/* Create a temporary message for fetching the "userAccountControl" */
 	tmp_msg = ldb_msg_new(ac->msg);
 	if (tmp_msg == NULL) {
@@ -3219,6 +3243,18 @@ static int samldb_pwd_last_set_change(struct samldb_ctx *ac)
 		return LDB_ERR_UNWILLING_TO_PERFORM;
 	}
 
+	/*
+	 * Critical to get correct value below in
+	 * ldb_msg_find_attr_as_uint()
+	 */
+	if (el->num_values > 1) {
+		ldb_asprintf_errstring(
+			ldb,
+			"samldb: 'pwdLastSet' has %u values, should be single-valued!",
+			el->num_values);
+		return LDB_ERR_CONSTRAINT_VIOLATION;
+	}
+
 	/* Create a temporary message for fetching the "userAccountControl" */
 	tmp_msg = ldb_msg_new(ac->msg);
 	if (tmp_msg == NULL) {
@@ -3282,6 +3318,18 @@ static int samldb_lockout_time(struct samldb_ctx *ac)
 		return LDB_ERR_UNWILLING_TO_PERFORM;
 	}
 
+	/*
+	 * Critical to get correct value below in
+	 * ldb_msg_find_attr_as_uint()
+	 */
+	if (el->num_values > 1) {
+		ldb_asprintf_errstring(
+			ldb,
+			"samldb: 'lockoutTime' has %u values, should be single-valued!",
+			el->num_values);
+		return LDB_ERR_CONSTRAINT_VIOLATION;
+	}
+
 	/* Create a temporary message for fetching the "lockoutTime" */
 	tmp_msg = ldb_msg_new(ac->msg);
 	if (tmp_msg == NULL) {
@@ -3335,6 +3383,18 @@ static int samldb_group_type_change(struct samldb_ctx *ac)
 	if (el == NULL) {
 		/* we are not affected */
 		return LDB_SUCCESS;
+	}
+
+	/*
+	 * Critical to get correct value below in
+	 * ldb_msg_find_attr_as_uint()
+	 */
+	if (el->num_values > 1) {
+		ldb_asprintf_errstring(
+			ldb,
+			"samldb: 'groupType' has %u values, should be single-valued!",
+			el->num_values);
+		return LDB_ERR_CONSTRAINT_VIOLATION;
 	}
 
 	/* Create a temporary message for fetching the "groupType" */
@@ -4172,6 +4232,19 @@ static int samldb_service_principal_names_change(struct samldb_ctx *ac)
 	/* Create a temporary message for fetching the "dNSHostName" */
 	if (el != NULL) {
 		const char *dns_attrs[] = { "dNSHostName", NULL };
+
+		/*
+		 * Critical to get correct value below in
+		 * ldb_msg_find_attr_as_string()
+		 */
+		if (el->num_values > 1) {
+			ldb_asprintf_errstring(
+				ldb,
+				"samldb: 'dnsHostName' has %u values, should be single-valued!",
+				el->num_values);
+			return LDB_ERR_CONSTRAINT_VIOLATION;
+		}
+
 		msg = ldb_msg_new(ac->msg);
 		if (msg == NULL) {
 			return ldb_module_oom(ac->module);
@@ -4199,6 +4272,18 @@ static int samldb_service_principal_names_change(struct samldb_ctx *ac)
 	if (el2 != NULL) {
 		char *tempstr, *tempstr2 = NULL;
 		const char *acct_attrs[] = { "sAMAccountName", NULL };
+
+		/*
+		 * Critical to get correct value below in
+		 * ldb_msg_find_attr_as_string()
+		 */
+		if (el2->num_values > 1) {
+			ldb_asprintf_errstring(
+				ldb,
+				"samldb: 'sAMAccountName' has %u values, should be single-valued!",
+				el2->num_values);
+			return LDB_ERR_CONSTRAINT_VIOLATION;
+		}
 
 		msg = ldb_msg_new(ac->msg);
 		if (msg == NULL) {
