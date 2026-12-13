@@ -2585,6 +2585,27 @@ class SamTests(samba.tests.TestCase):
         delete_force(self.ldb, "cn=ldaptestuser2,cn=users," + self.base_dn)
         delete_force(self.ldb, "cn=ldaptestcomputer,cn=computers," + self.base_dn)
 
+    def test_userAccountControl_integer_conversion(self):
+        """Test that userAccountControl strings are interpreted as base 10"""
+        print("Testing that userAccountControl strings are interpreted as base 10\n")
+
+        user_account_control = "0544"
+
+        ldb.add({
+            "dn": "cn=ldaptestuser,cn=users," + self.base_dn,
+            "objectclass": "user",
+            "userAccountControl": user_account_control})
+
+        res = ldb.search("cn=ldaptestuser,cn=users," + self.base_dn,
+                          scope=SCOPE_BASE, attrs=["userAccountControl"])
+        self.assertTrue(len(res) == 1)
+        actual_user_account_control = res[0].get("userAccountControl")[0]
+
+        self.assertEqual(bytes(actual_user_account_control), bytes(user_account_control.lstrip("0"), 'ascii'))
+
+        # clean up
+        delete_force(self.ldb, "cn=ldaptestuser,cn=users," + self.base_dn)
+
     def find_repl_meta_data(self, rpmd, attid):
         for i in range(0, rpmd.ctr.count):
             m = rpmd.ctr.array[i]
