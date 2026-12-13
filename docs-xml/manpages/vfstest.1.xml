@@ -115,7 +115,9 @@
 		<listitem><para><command>realpath</command> - VFS realpath()</para></listitem>
 
 		<listitem><para><command>getxattr</command> - VFS getxattr()</para></listitem>
-		<listitem><para><command>listxattr</command> - VFS listxattr()</para></listitem>
+		<listitem><para><command>listxattr &lt;path&gt; [size]</command> - VFS listxattr().
+		Use the supplied buffer size in bytes, or probe for the required size if
+		omitted. An explicit size of zero prints only the required size.</para></listitem>
 		<listitem><para><command>setxattr</command> - VFS setxattr()</para></listitem>
 		<listitem><para><command>removexattr</command> - VFS removexattr()</para></listitem>
 		<listitem><para><command>fget_nt_acl</command> - VFS fget_nt_acl()</para></listitem>

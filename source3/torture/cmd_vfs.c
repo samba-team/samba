@@ -25,6 +25,7 @@
 #include "system/filesys.h"
 #include "vfstest.h"
 #include "../lib/util/util_pw.h"
+#include "lib/util/smb_strtox.h"
 #include "libcli/security/security.h"
 #include "passdb/machine_sid.h"
 #include "source3/smbd/dir.h"
@@ -1428,17 +1429,30 @@ static NTSTATUS cmd_getxattr(struct vfs_state *vfs, TALLOC_CTX *mem_ctx,
 static NTSTATUS cmd_listxattr(struct vfs_state *vfs, TALLOC_CTX *mem_ctx,
 			      int argc, const char **argv)
 {
-	char *buf, *p;
+	char *buf = NULL;
+	char *p = NULL;
+	size_t size = 0;
 	ssize_t ret;
 	struct smb_filename *smb_fname = NULL;
 	struct smb_filename *pathref_fname = NULL;
 	NTSTATUS status;
-	if (argc != 2) {
-		printf("Usage: listxattr <path>\n");
+	if (argc < 2 || argc > 3) {
+		printf("Usage: listxattr <path> [size]\n");
 		return NT_STATUS_OK;
 	}
 
-	buf = NULL;
+	if (argc == 3) {
+		uint64_t requested_size;
+		int error;
+
+		requested_size = smb_strtoull(
+			argv[2], NULL, 10, &error, SMB_STR_FULL_STR_CONV);
+		if (error != 0 || requested_size > SIZE_MAX) {
+			printf("Invalid listxattr size: %s\n", argv[2]);
+			return NT_STATUS_INVALID_PARAMETER;
+		}
+		size = requested_size;
+	}
 
 	smb_fname = synthetic_smb_fname_split(mem_ctx, argv[1]);
 	if (smb_fname == NULL) {
@@ -1456,26 +1470,43 @@ static NTSTATUS cmd_listxattr(struct vfs_state *vfs, TALLOC_CTX *mem_ctx,
 		return status;
 	}
 
-	ret = SMB_VFS_FLISTXATTR(pathref_fname->fsp,
-				buf, talloc_get_size(buf));
-	if (ret == -1) {
-		int err = errno;
-		printf("listxattr returned (%s)\n", strerror(err));
-		return map_nt_error_from_unix(err);
+	if (size == 0) {
+		ret = SMB_VFS_FLISTXATTR(pathref_fname->fsp, NULL, 0);
+		if (ret == -1) {
+			int err = errno;
+			const char *error = strerror(err);
+
+			printf("listxattr returned (%s)\n", error);
+			return map_nt_error_from_unix(err);
+		}
+		if (argc == 3) {
+			printf("%zd\n", ret);
+			return NT_STATUS_OK;
+		}
+		if (ret == 0) {
+			return NT_STATUS_OK;
+		}
+		size = ret;
 	}
-	buf = talloc_array(mem_ctx, char, ret);
+
+	buf = talloc_size(mem_ctx, size);
 	if (buf == NULL) {
 		return NT_STATUS_NO_MEMORY;
 	}
-	ret = SMB_VFS_FLISTXATTR(pathref_fname->fsp,
-				buf, talloc_get_size(buf));
+	ret = SMB_VFS_FLISTXATTR(pathref_fname->fsp, buf, size);
 	if (ret == -1) {
 		int err = errno;
-		printf("listxattr returned (%s)\n", strerror(err));
+		const char *error = strerror(err);
+
+		printf("listxattr returned (%s)\n", error);
 		return map_nt_error_from_unix(err);
 	}
 	if (ret == 0) {
 		return NT_STATUS_OK;
+	}
+	if ((size_t)ret > size) {
+		printf("listxattr returned more bytes than requested\n");
+		return NT_STATUS_INTERNAL_ERROR;
 	}
 	if (buf[ret-1] != '\0') {
 		printf("listxattr returned non 0-terminated strings\n");
@@ -2269,7 +2300,7 @@ struct cmd_set vfs_commands[] = {
 	{ "getxattr", cmd_getxattr, "VFS getxattr()",
 	  "getxattr <path> <name>" },
 	{ "listxattr", cmd_listxattr, "VFS listxattr()",
-	  "listxattr <path>" },
+	  "listxattr <path> [size]" },
 	{ "fsetxattr", cmd_fsetxattr, "VFS fsetxattr()",
 	  "fsetxattr <path> <name> <value> [<flags>]" },
 	{ "removexattr", cmd_removexattr, "VFS removexattr()",
