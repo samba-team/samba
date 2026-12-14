@@ -2243,6 +2243,70 @@ static bool test_magic_free_protection(void)
 	return true;
 }
 
+static bool test_huge_count(void)
+{
+	void *root = NULL;
+	uint8_t *u = NULL;
+	uint8_t *u2 = NULL;
+	size_t huge;
+
+	printf("test: huge_count\n");
+
+	if (sizeof(size_t) <= sizeof(unsigned int)) {
+		printf("skip: huge_count [\nsize_t is not larger than "
+		       "unsigned int\n]\n");
+		return true;
+	}
+
+	/*
+	 * Can't overflow, size_t is larger than unsigned int. Converted to
+	 * "unsigned", this would be truncated to 5.
+	 */
+	huge = (size_t)UINT_MAX + 6;
+
+	root = talloc_new(NULL);
+	torture_assert("huge_count", root != NULL, "talloc_new failed\n");
+
+	u = talloc_array(root, uint8_t, huge);
+	torture_assert("huge_count",
+		       u == NULL,
+		       "talloc_array truncated the count\n");
+
+	u = talloc_zero_array(root, uint8_t, huge);
+	torture_assert("huge_count",
+		       u == NULL,
+		       "talloc_zero_array truncated the count\n");
+
+	u = talloc_array_size(root, 1, huge);
+	torture_assert("huge_count",
+		       u == NULL,
+		       "talloc_array_size truncated the count\n");
+
+	u = talloc_array(root, uint8_t, 7);
+	torture_assert("huge_count", u != NULL, "talloc_array failed\n");
+
+	u2 = talloc_realloc(root, u, uint8_t, huge);
+	torture_assert("huge_count",
+		       u2 == NULL,
+		       "talloc_realloc truncated the count\n");
+	torture_assert("huge_count",
+		       talloc_get_size(u) == 7,
+		       "talloc_realloc changed the array\n");
+
+	u2 = talloc_realloc_zero(root, u, uint8_t, huge);
+	torture_assert("huge_count",
+		       u2 == NULL,
+		       "talloc_realloc_zero truncated the count\n");
+	torture_assert("huge_count",
+		       talloc_get_size(u) == 7,
+		       "talloc_realloc_zero changed the array\n");
+
+	TALLOC_FREE(root);
+
+	printf("success: huge_count\n");
+	return true;
+}
+
 static void test_reset(void)
 {
 	talloc_set_log_fn(test_log_stdout);
@@ -2331,6 +2395,8 @@ bool torture_local_talloc(struct torture_context *tctx)
 	ret &= test_magic_protection();
 	test_reset();
 	ret &= test_magic_free_protection();
+	test_reset();
+	ret &= test_huge_count();
 
 	test_reset();
 	talloc_disable_null_tracking();
