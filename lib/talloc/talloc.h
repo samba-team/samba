@@ -56,7 +56,7 @@ extern "C" {
  */
 
 #define TALLOC_VERSION_MAJOR 2
-#define TALLOC_VERSION_MINOR 5
+#define TALLOC_VERSION_MINOR 6
 
 _PUBLIC_ int talloc_version_major(void);
 _PUBLIC_ int talloc_version_minor(void);
@@ -1168,10 +1168,26 @@ _PUBLIC_ void *talloc_reparent(const void *old_parent, const void *new_parent, c
  * @see talloc()
  * @see talloc_zero_array()
  */
-_PUBLIC_ void *talloc_array(const void *ctx, #type, unsigned count);
+_PUBLIC_ void *talloc_array(const void *ctx, #type, size_t count);
 #else
-#define talloc_array(ctx, type, count) (type *)_talloc_array(ctx, sizeof(type), count, #type)
-_PUBLIC_ void *_talloc_array(const void *ctx, size_t el_size, unsigned count, const char *name);
+#define talloc_array(ctx, type, count) (type *)_talloc_array_size_t(ctx, sizeof(type), count, #type)
+_PUBLIC_ void *_talloc_array_size_t(const void *ctx,
+				    size_t el_size,
+				    size_t count,
+				    const char *name);
+/*
+ * Before talloc 2.6.0, _talloc_array() was the public function behind
+ * talloc_array() and talloc_array_size(), with an "unsigned" count,
+ * larger counts were silently truncated.
+ *
+ * talloc.c still provides _talloc_array() with its old prototype, so
+ * binaries built against an older talloc.h keep working.
+ *
+ * Source code calling _talloc_array() directly is redirected to
+ * _talloc_array_size_t() by this macro at build time.
+ */
+#define _talloc_array(ctx, el_size, count, name) \
+	_talloc_array_size_t(ctx, el_size, count, name)
 #endif
 
 #ifdef DOXYGEN
@@ -1186,9 +1202,9 @@ _PUBLIC_ void *_talloc_array(const void *ctx, size_t el_size, unsigned count, co
  *
  * @return              The allocated result, NULL on error.
  */
-_PUBLIC_ void *talloc_array_size(const void *ctx, size_t size, unsigned count);
+_PUBLIC_ void *talloc_array_size(const void *ctx, size_t size, size_t count);
 #else
-#define talloc_array_size(ctx, size, count) _talloc_array(ctx, size, count, __location__)
+#define talloc_array_size(ctx, size, count) _talloc_array_size_t(ctx, size, count, __location__)
 #endif
 
 #ifdef DOXYGEN
@@ -1210,7 +1226,7 @@ _PUBLIC_ void *talloc_array_size(const void *ctx, size_t size, unsigned count);
  * @return              The allocated memory chunk, properly casted. NULL on
  *                      error.
  */
-void *talloc_array_ptrtype(const void *ctx, const void *ptr, unsigned count);
+void *talloc_array_ptrtype(const void *ctx, const void *ptr, size_t count);
 #else
 #define talloc_array_ptrtype(ctx, ptr, count) (_TALLOC_TYPEOF(ptr))talloc_array_size(ctx, sizeof(*(ptr)), count)
 #endif
@@ -1250,13 +1266,26 @@ size_t talloc_array_length(const void *ctx);
  *     if (ptr) memset(ptr, 0, sizeof(type) * count);
  * @endcode
  */
-void *talloc_zero_array(const void *ctx, #type, unsigned count);
+void *talloc_zero_array(const void *ctx, #type, size_t count);
 #else
-#define talloc_zero_array(ctx, type, count) (type *)_talloc_zero_array(ctx, sizeof(type), count, #type)
-_PUBLIC_ void *_talloc_zero_array(const void *ctx,
-			 size_t el_size,
-			 unsigned count,
-			 const char *name);
+#define talloc_zero_array(ctx, type, count) (type *)_talloc_zero_array_size_t(ctx, sizeof(type), count, #type)
+_PUBLIC_ void *_talloc_zero_array_size_t(const void *ctx,
+					 size_t el_size,
+					 size_t count,
+					 const char *name);
+/*
+ * Before talloc 2.6.0, _talloc_zero_array() was the public function
+ * behind talloc_zero_array(), with an "unsigned" count, larger counts
+ * were silently truncated.
+ *
+ * talloc.c still provides _talloc_zero_array() with its old prototype,
+ * so binaries built against an older talloc.h keep working.
+ *
+ * Source code calling _talloc_zero_array() directly is redirected to
+ * _talloc_zero_array_size_t() by this macro at build time.
+ */
+#define _talloc_zero_array(ctx, el_size, count, name) \
+	_talloc_zero_array_size_t(ctx, el_size, count, name)
 #endif
 
 #ifdef DOXYGEN
@@ -1292,8 +1321,25 @@ _PUBLIC_ void *_talloc_zero_array(const void *ctx,
  */
 _PUBLIC_ void *talloc_realloc(const void *ctx, void *ptr, #type, size_t count);
 #else
-#define talloc_realloc(ctx, p, type, count) (type *)_talloc_realloc_array(ctx, p, sizeof(type), count, #type)
-_PUBLIC_ void *_talloc_realloc_array(const void *ctx, void *ptr, size_t el_size, unsigned count, const char *name);
+#define talloc_realloc(ctx, p, type, count) (type *)_talloc_realloc_array_size_t(ctx, p, sizeof(type), count, #type)
+_PUBLIC_ void *_talloc_realloc_array_size_t(const void *ctx,
+					    void *ptr,
+					    size_t el_size,
+					    size_t count,
+					    const char *name);
+/*
+ * Before talloc 2.6.0, _talloc_realloc_array() was the public function
+ * behind talloc_realloc(), with an "unsigned" count, larger counts
+ * were silently truncated.
+ *
+ * talloc.c still provides _talloc_realloc_array() with its old
+ * prototype, so binaries built against an older talloc.h keep working.
+ *
+ * Source code calling _talloc_realloc_array() directly is redirected
+ * to _talloc_realloc_array_size_t() by this macro at build time.
+ */
+#define _talloc_realloc_array(ctx, ptr, el_size, count, name) \
+	_talloc_realloc_array_size_t(ctx, ptr, el_size, count, name)
 #endif
 
 #ifdef DOXYGEN
@@ -1321,12 +1367,26 @@ _PUBLIC_ void *talloc_realloc_zero(const void *ctx,
 				   size_t count);
 #else
 #define talloc_realloc_zero(ctx, p, type, count) \
-	(type *)_talloc_realloc_array_zero(ctx, p, sizeof(type), count, #type)
-_PUBLIC_ void *_talloc_realloc_array_zero(const void *ctx,
-					  void *ptr,
-					  size_t el_size,
-					  unsigned count,
-					  const char *name);
+	(type *)_talloc_realloc_array_zero_size_t(ctx, p, sizeof(type), count, #type)
+_PUBLIC_ void *_talloc_realloc_array_zero_size_t(const void *ctx,
+						 void *ptr,
+						 size_t el_size,
+						 size_t count,
+						 const char *name);
+/*
+ * Before talloc 2.6.0, _talloc_realloc_array_zero() was the public
+ * function behind talloc_realloc_zero(), with an "unsigned" count,
+ * larger counts were silently truncated.
+ *
+ * talloc.c still provides _talloc_realloc_array_zero() with its old
+ * prototype, so binaries built against an older talloc.h keep working.
+ *
+ * Source code calling _talloc_realloc_array_zero() directly is
+ * redirected to _talloc_realloc_array_zero_size_t() by this macro at
+ * build time.
+ */
+#define _talloc_realloc_array_zero(ctx, ptr, el_size, count, name) \
+	_talloc_realloc_array_zero_size_t(ctx, ptr, el_size, count, name)
 #endif
 
 #ifdef DOXYGEN
