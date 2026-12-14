@@ -740,6 +740,55 @@ class RawLdapTest(TestCase):
         data = self.recv()
         self.assertIsNone(data)
 
+    def assert_dropped(self, packet):
+        """
+            Send packet, the server must drop the connection. It may
+            do so as soon as it has seen the length in the header,
+            while we are still sending.
+        """
+        try:
+            self.socket.sendall(packet)
+        except (BrokenPipeError, ConnectionResetError, ssl.SSLError):
+            return
+
+        #
+        # recv() returns None on both timeout and close, we need to
+        # tell them apart
+        self.socket.settimeout(5)
+        try:
+            data = self.socket.recv(0xffff, 0)
+        except socket.timeout:
+            self.fail("server did not drop the connection")
+        except (ConnectionResetError, ssl.SSLError):
+            data = b''
+        self.assertEqual(b'', data)
+
+    def assert_dropped_after_header(self, length):
+        """
+            Send only the 7 byte header of a message announcing
+            length bytes. The server must drop the connection without
+            waiting for the rest of the message.
+        """
+        header = SEQUENCE + encode_length(length) + INTEGER
+        self.assertEqual(7, len(header))
+        self.assert_dropped(header)
+
+    def test_header_length_exceeds_unsigned(self):
+        """
+            A BER length of 0xffffffff gives a message size of
+            0x100000005, which does not fit the "unsigned" count of
+            talloc_realloc().
+        """
+        self.assert_dropped_after_header(0xffffffff)
+
+    def test_header_length_gt_limit(self):
+        """
+            The announced message size is larger than the maximum
+            unauthenticated packet size, the server must reject it
+            before allocating a buffer for it.
+        """
+        self.assert_dropped_after_header(0x1000000)
+
 
 class RawCldapTest(TestCase):
     """
