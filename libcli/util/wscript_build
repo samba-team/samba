@@ -56,3 +56,8 @@ bld.SAMBA_PYTHON('python_werror',
 		deps='samba-errors',
 		realname='samba/werror.so'
 		)
+
+bld.SAMBA_BINARY('test_tstream_pdu_size',
+                 source='tests/test_tstream_pdu_size.c',
+                 deps='cmocka LIBSAMBA_TSOCKET util_tsock samba-errors',
+                 for_selftest=True)
