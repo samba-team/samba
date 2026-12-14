@@ -2802,7 +2802,10 @@ _PUBLIC_ void talloc_asprintf_addsep(char **ps,
 /*
   alloc an array, checking for integer overflow in the array size
 */
-_PUBLIC_ void *_talloc_array(const void *ctx, size_t el_size, unsigned count, const char *name)
+_PUBLIC_ void *_talloc_array_size_t(const void *ctx,
+				    size_t el_size,
+				    size_t count,
+				    const char *name)
 {
 	if (count >= MAX_TALLOC_SIZE/el_size) {
 		return NULL;
@@ -2813,7 +2816,10 @@ _PUBLIC_ void *_talloc_array(const void *ctx, size_t el_size, unsigned count, co
 /*
   alloc an zero array, checking for integer overflow in the array size
 */
-_PUBLIC_ void *_talloc_zero_array(const void *ctx, size_t el_size, unsigned count, const char *name)
+_PUBLIC_ void *_talloc_zero_array_size_t(const void *ctx,
+					 size_t el_size,
+					 size_t count,
+					 const char *name)
 {
 	if (count >= MAX_TALLOC_SIZE/el_size) {
 		return NULL;
@@ -2824,7 +2830,11 @@ _PUBLIC_ void *_talloc_zero_array(const void *ctx, size_t el_size, unsigned coun
 /*
   realloc an array, checking for integer overflow in the array size
 */
-_PUBLIC_ void *_talloc_realloc_array(const void *ctx, void *ptr, size_t el_size, unsigned count, const char *name)
+_PUBLIC_ void *_talloc_realloc_array_size_t(const void *ctx,
+					    void *ptr,
+					    size_t el_size,
+					    size_t count,
+					    const char *name)
 {
 	if (count >= MAX_TALLOC_SIZE/el_size) {
 		return NULL;
@@ -2836,11 +2846,11 @@ _PUBLIC_ void *_talloc_realloc_array(const void *ctx, void *ptr, size_t el_size,
  * realloc an array, checking for integer overflow in the array size
  * and zero out potential additional memory
  */
-_PUBLIC_ void *_talloc_realloc_array_zero(const void *ctx,
-					  void *ptr,
-					  size_t el_size,
-					  unsigned count,
-					  const char *name)
+_PUBLIC_ void *_talloc_realloc_array_zero_size_t(const void *ctx,
+						 void *ptr,
+						 size_t el_size,
+						 size_t count,
+						 const char *name)
 {
 	size_t existing, newsize;
 	void *newptr = NULL;
@@ -2863,6 +2873,72 @@ _PUBLIC_ void *_talloc_realloc_array_zero(const void *ctx,
 	}
 
 	return newptr;
+}
+
+/*
+ * The array functions with an "unsigned" count, which silently
+ * truncated larger counts. They remain with their old prototypes
+ * for binaries built against a talloc.h before 2.6.0.
+ *
+ * talloc.h redirects source code calling them directly to the size_t
+ * variants above at build time with macros of the same names, so
+ * these macros have to be undefined here.
+ */
+#undef _talloc_array
+_PUBLIC_ void *_talloc_array(const void *ctx,
+			     size_t el_size,
+			     unsigned count,
+			     const char *name);
+_PUBLIC_ void *_talloc_array(const void *ctx,
+			     size_t el_size,
+			     unsigned count,
+			     const char *name)
+{
+	return _talloc_array_size_t(ctx, el_size, count, name);
+}
+
+#undef _talloc_zero_array
+_PUBLIC_ void *_talloc_zero_array(const void *ctx,
+				  size_t el_size,
+				  unsigned count,
+				  const char *name);
+_PUBLIC_ void *_talloc_zero_array(const void *ctx,
+				  size_t el_size,
+				  unsigned count,
+				  const char *name)
+{
+	return _talloc_zero_array_size_t(ctx, el_size, count, name);
+}
+
+#undef _talloc_realloc_array
+_PUBLIC_ void *_talloc_realloc_array(const void *ctx,
+				     void *ptr,
+				     size_t el_size,
+				     unsigned count,
+				     const char *name);
+_PUBLIC_ void *_talloc_realloc_array(const void *ctx,
+				     void *ptr,
+				     size_t el_size,
+				     unsigned count,
+				     const char *name)
+{
+	return _talloc_realloc_array_size_t(ctx, ptr, el_size, count, name);
+}
+
+#undef _talloc_realloc_array_zero
+_PUBLIC_ void *_talloc_realloc_array_zero(const void *ctx,
+					  void *ptr,
+					  size_t el_size,
+					  unsigned count,
+					  const char *name);
+_PUBLIC_ void *_talloc_realloc_array_zero(const void *ctx,
+					  void *ptr,
+					  size_t el_size,
+					  unsigned count,
+					  const char *name)
+{
+	return _talloc_realloc_array_zero_size_t(
+		ctx, ptr, el_size, count, name);
 }
 
 /*
