@@ -614,6 +614,8 @@ if ("HAVE_TCP_USER_TIMEOUT" in config_hash):
     plantestsuite("samba.unittests.tsocket_tstream", "none",
                   [os.path.join(bindir(), "default/lib/tsocket/test_tstream")],
                   environ={'SOCKET_WRAPPER_DIR': ''})
+plantestsuite("samba.unittests.tstream_pdu_size", "none",
+              [os.path.join(bindir(), "test_tstream_pdu_size")])
 plantestsuite("samba.unittests.adouble", "none",
               [os.path.join(bindir(), "test_adouble")])
 plantestsuite("samba.unittests.ndr_wire_layouts", "none",
