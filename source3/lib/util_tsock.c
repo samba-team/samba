@@ -23,6 +23,9 @@
 #include "lib/util_tsock.h"
 #include "../lib/tsocket/tsocket.h"
 #include "../lib/util/tevent_unix.h"
+#include "../lib/util/data_blob.h"
+#include "../libcli/util/ntstatus.h"
+#include "../libcli/util/tstream.h"
 
 struct tstream_read_packet_state {
 	struct tevent_context *ev;
@@ -114,6 +117,15 @@ static void tstream_read_packet_done(struct tevent_req *subreq)
 	}
 
 	if (total + more < total) {
+		tevent_req_error(req, EMSGSIZE);
+		return;
+	}
+
+	/*
+	 * talloc can't allocate more, see TSTREAM_HARD_MAX_PDU_SIZE.
+	 * total + more can't wrap, checked above.
+	 */
+	if (total + more > TSTREAM_HARD_MAX_PDU_SIZE) {
 		tevent_req_error(req, EMSGSIZE);
 		return;
 	}
