@@ -3288,6 +3288,52 @@ nTSecurityDescriptor:: """ + desc_base64
         self.assertEqual(len(res), 1)
         self.assertEqual(len(res[0]), 0)
 
+    def test_multiple_primaryGroupID_replacements(self):
+        user_name = "testmultipleprimarygroupidreplacementsuser"
+        user_dn = "CN=%s,%s" % (user_name, self.base_dn)
+        delete_force(self.ldb, user_dn)
+
+        self.ldb.add({"dn": user_dn,
+                      "objectClass": "msDS-GroupManagedServiceAccount",
+                      "msDS-ManagedPasswordInterval": "30"})
+
+        # Test multiple replacements where the first should be accepted and
+        # the second should be rejected
+        m = Message()
+        m.dn = Dn(ldb, user_dn)
+        m.add(MessageElement("515", FLAG_MOD_REPLACE,
+                             "primaryGroupID"))
+        m.add(MessageElement("512", FLAG_MOD_REPLACE,
+                             "primaryGroupID"))
+
+        try:
+            ldb.modify(m)
+            self.fail()
+        except LdbError as e:
+            (num, _) = e.args
+            self.assertEqual(num, ERR_UNWILLING_TO_PERFORM)
+
+        delete_force(self.ldb, user_dn)
+        self.ldb.add({"dn": user_dn,
+                      "objectClass": "msDS-GroupManagedServiceAccount",
+                      "msDS-ManagedPasswordInterval": "30"})
+
+        # Test multiple replacements where the first should be rejected and
+        # the second should be accepted
+        m = Message()
+        m.dn = Dn(ldb, user_dn)
+        m.add(MessageElement("512", FLAG_MOD_REPLACE,
+                             "primaryGroupID"))
+        m.add(MessageElement("515", FLAG_MOD_REPLACE,
+                             "primaryGroupID"))
+
+        ldb.modify(m)
+
+        res = self.ldb.search(user_dn, scope=SCOPE_BASE, attrs=["primaryGroupID"])
+        self.assertEqual(res[0]["primaryGroupID"][0], b"515")
+
+        delete_force(self.ldb, user_dn)
+
 
 class BaseDnTests(samba.tests.TestCase):
 
