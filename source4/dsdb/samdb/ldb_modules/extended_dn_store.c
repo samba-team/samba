@@ -780,8 +780,10 @@ static int extended_dn_modify(struct ldb_module *module, struct ldb_request *req
 		if (!ac->new_req) {
 			struct ldb_message *msg = ldb_msg_copy(ac, req->op.mod.message);
 			if (!msg) {
+				struct ldb_context *ldb = ac->ldb;
+
 				talloc_free(ac);
-				return ldb_oom(ac->ldb);
+				return ldb_oom(ldb);
 			}
 		   
 			ret = ldb_build_mod_req(&ac->new_req, ac->ldb, ac, msg, req->controls, ac, extended_final_callback, req);
