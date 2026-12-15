@@ -474,11 +474,11 @@ static int smbXsrv_tcon_global_destructor(struct smbXsrv_tcon_global *global)
 	return 0;
 }
 
-static void smbXsrv_tcon_global_verify_record(struct db_record *db_rec,
-					bool *is_free,
-					bool *was_free,
-					TALLOC_CTX *mem_ctx,
-					struct smbXsrv_tcon_global **_g);
+static NTSTATUS smbXsrv_tcon_global_verify_record(
+	TDB_DATA key,
+	TDB_DATA val,
+	TALLOC_CTX *mem_ctx,
+	struct smbXsrv_tcon_global **_g);
 
 static NTSTATUS smbXsrv_tcon_global_allocate(struct db_context *db,
 					TALLOC_CTX *mem_ctx,
@@ -504,8 +504,9 @@ static NTSTATUS smbXsrv_tcon_global_allocate(struct db_context *db,
 	 * ID for SRVSVC.
 	 */
 	for (i = 0; i < UINT32_MAX; i++) {
-		bool is_free = false;
-		bool was_free = false;
+		TDB_DATA key;
+		TDB_DATA val;
+		NTSTATUS status;
 		uint32_t id;
 
 		if (i >= min_tries && last_free != 0) {
@@ -527,30 +528,36 @@ static NTSTATUS smbXsrv_tcon_global_allocate(struct db_context *db,
 			return NT_STATUS_INSUFFICIENT_RESOURCES;
 		}
 
-		smbXsrv_tcon_global_verify_record(global->db_rec,
-						  &is_free,
-						  &was_free,
-						  NULL, NULL);
+		key = dbwrap_record_get_key(global->db_rec);
+		val = dbwrap_record_get_value(global->db_rec);
 
-		if (!is_free) {
-			TALLOC_FREE(global->db_rec);
-			continue;
-		}
+		status = smbXsrv_tcon_global_verify_record(key,
+							   val,
+							   NULL,
+							   NULL);
 
-		if (!was_free && i < min_tries) {
+		if (NT_STATUS_EQUAL(status, NT_STATUS_FATAL_APP_EXIT)) {
 			/*
-			 * The session_id is free now,
-			 * but was not free before.
-			 *
 			 * This happens if a smbd crashed
 			 * and did not cleanup the record.
-			 *
-			 * If this is one of our first tries,
-			 * then we try to find a real free one.
 			 */
-			if (last_free == 0) {
-				last_free = id;
+			dbwrap_record_delete(global->db_rec);
+
+			if (i < min_tries) {
+				/*
+				 * The tcon_id is free now,
+				 * but was not free before.
+				 *
+				 * If this is one of our first tries,
+				 * then we try to find a real free one.
+				 */
+				if (last_free == 0) {
+					last_free = id;
+				}
+				TALLOC_FREE(global->db_rec);
+				continue;
 			}
+		} else if (!NT_STATUS_EQUAL(status, NT_STATUS_NOT_FOUND)) {
 			TALLOC_FREE(global->db_rec);
 			continue;
 		}
@@ -566,56 +573,29 @@ static NTSTATUS smbXsrv_tcon_global_allocate(struct db_context *db,
 	return NT_STATUS_INTERNAL_ERROR;
 }
 
-static void smbXsrv_tcon_global_verify_record(struct db_record *db_rec,
-					bool *is_free,
-					bool *was_free,
-					TALLOC_CTX *mem_ctx,
-					struct smbXsrv_tcon_global **_g)
+static NTSTATUS smbXsrv_tcon_global_parse_record(
+	TALLOC_CTX *mem_ctx,
+	TDB_DATA key,
+	TDB_DATA val,
+	struct smbXsrv_tcon_global **_global)
 {
-	TDB_DATA key;
-	TDB_DATA val;
-	DATA_BLOB blob;
-	struct smbXsrv_tcon_globalB global_blob;
+	DATA_BLOB blob = data_blob_const(val.dptr, val.dsize);
+	struct smbXsrv_tcon_globalB global_blob = {};
 	enum ndr_err_code ndr_err;
-	struct smbXsrv_tcon_global *global = NULL;
-	bool exists;
+	NTSTATUS status;
 	TALLOC_CTX *frame = talloc_stackframe();
-
-	*is_free = false;
-
-	if (was_free) {
-		*was_free = false;
-	}
-	if (_g) {
-		*_g = NULL;
-	}
-
-	key = dbwrap_record_get_key(db_rec);
-
-	val = dbwrap_record_get_value(db_rec);
-	if (val.dsize == 0) {
-		TALLOC_FREE(frame);
-		*is_free = true;
-		if (was_free) {
-			*was_free = true;
-		}
-		return;
-	}
-
-	blob = data_blob_const(val.dptr, val.dsize);
 
 	ndr_err = ndr_pull_struct_blob(&blob, frame, &global_blob,
 			(ndr_pull_flags_fn_t)ndr_pull_smbXsrv_tcon_globalB);
 	if (!NDR_ERR_CODE_IS_SUCCESS(ndr_err)) {
-		NTSTATUS status = ndr_map_error2ntstatus(ndr_err);
+		status = ndr_map_error2ntstatus(ndr_err);
 		DBG_WARNING("key '%s' ndr_pull_struct_blob - %s\n",
 			    tdb_data_dbg(key),
 			    nt_errstr(status));
-		TALLOC_FREE(frame);
-		return;
+		goto done;
 	}
 
-	DBG_DEBUG("smbXsrv_tcon_global_verify_record\n");
+	DBG_DEBUG("smbXsrv_tcon_global_parse_record\n");
 	if (DEBUGLVL(DBGLVL_DEBUG)) {
 		NDR_PRINT_DEBUG(smbXsrv_tcon_globalB, &global_blob);
 	}
@@ -625,11 +605,48 @@ static void smbXsrv_tcon_global_verify_record(struct db_record *db_rec,
 			tdb_data_dbg(key),
 			global_blob.version);
 		NDR_PRINT_DEBUG(smbXsrv_tcon_globalB, &global_blob);
-		TALLOC_FREE(frame);
-		return;
+		status = NT_STATUS_INTERNAL_DB_CORRUPTION;
+		goto done;
 	}
 
-	global = global_blob.info.info1;
+	*_global = talloc_move(mem_ctx, &global_blob.info.info1);
+	status = NT_STATUS_OK;
+done:
+	TALLOC_FREE(frame);
+	return status;
+}
+
+/*
+ * NT_STATUS_NOT_FOUND for an empty record, NT_STATUS_FATAL_APP_EXIT for
+ * one left behind by a crashed smbd
+ */
+
+static NTSTATUS smbXsrv_tcon_global_verify_record(
+	TDB_DATA key,
+	TDB_DATA val,
+	TALLOC_CTX *mem_ctx,
+	struct smbXsrv_tcon_global **_g)
+{
+	struct smbXsrv_tcon_global *global = NULL;
+	bool exists;
+	NTSTATUS status;
+	TALLOC_CTX *frame = NULL;
+
+	if (_g != NULL) {
+		*_g = NULL;
+	}
+
+	if (val.dsize == 0) {
+		return NT_STATUS_NOT_FOUND;
+	}
+
+	frame = talloc_stackframe();
+
+	status = smbXsrv_tcon_global_parse_record(frame, key, val, &global);
+	if (!NT_STATUS_IS_OK(status)) {
+		TALLOC_FREE(frame);
+		return status;
+	}
 
 	exists = serverid_exists(&global->server_id);
 	if (!exists) {
@@ -638,18 +655,17 @@ static void smbXsrv_tcon_global_verify_record(struct db_record *db_rec,
 			   tdb_data_dbg(key),
 			   server_id_str_buf(global->server_id, &idbuf));
 		if (DEBUGLVL(DBGLVL_NOTICE)) {
-			NDR_PRINT_DEBUG(smbXsrv_tcon_globalB, &global_blob);
+			NDR_PRINT_DEBUG(smbXsrv_tcon_global, global);
 		}
 		TALLOC_FREE(frame);
-		dbwrap_record_delete(db_rec);
-		*is_free = true;
-		return;
+		return NT_STATUS_FATAL_APP_EXIT;
 	}
 
-	if (_g) {
+	if (_g != NULL) {
 		*_g = talloc_move(mem_ctx, &global);
 	}
 	TALLOC_FREE(frame);
+	return NT_STATUS_OK;
 }
 
 static NTSTATUS smbXsrv_tcon_global_store(struct smbXsrv_tcon_global *global)
