@@ -54,6 +54,7 @@ struct extended_search_context {
 	struct ldb_dn *dn;
 	char *wellknown_object;
 	int extended_type;
+	bool duplicate_found;
 };
 
 static const char *wkattr[] = {
@@ -119,16 +120,26 @@ static int extended_base_callback(struct ldb_request *req, struct ldb_reply *are
 
 	switch (ares->type) {
 	case LDB_REPLY_ENTRY:
+		if (ac->duplicate_found) {
+			/* ignore all further matches, see below */
+			break;
+		}
 		if (ac->basedn) {
-			/* we have more than one match! This can
-			   happen as S-1-5-17 appears twice in a
-			   normal provision. We need to return
-			   NO_SUCH_OBJECT */
-			const char *str = talloc_asprintf(req, "Duplicate base-DN matches found for '%s'",
-							  ldb_dn_get_extended_linearized(req, ac->dn, 1));
-			ldb_set_errstring(ldb_module_get_ctx(ac->module), str);
-			return ldb_module_done(ac->req, NULL, NULL,
-					       LDB_ERR_NO_SUCH_OBJECT);
+			/*
+			 * We have more than one match! This can
+			 * happen as S-1-5-17 appears twice in a
+			 * normal provision. We need to return
+			 * NO_SUCH_OBJECT.
+			 *
+			 * But only at the end of the search: the
+			 * backend is still iterating over the
+			 * matches and the caller may free this
+			 * request as soon as it got the error,
+			 * e.g. extended_dn_store does that for
+			 * values that don't need to exist.
+			 */
+			ac->duplicate_found = true;
+			break;
 		}
 
 		if (!ac->wellknown_object) {
@@ -187,6 +198,14 @@ static int extended_base_callback(struct ldb_request *req, struct ldb_reply *are
 		break;
 
 	case LDB_REPLY_DONE:
+
+		if (ac->duplicate_found) {
+			const char *str = talloc_asprintf(req, "Duplicate base-DN matches found for '%s'",
+							  ldb_dn_get_extended_linearized(req, ac->dn, 1));
+			ldb_set_errstring(ldb_module_get_ctx(ac->module), str);
+			return ldb_module_done(ac->req, NULL, NULL,
+					       LDB_ERR_NO_SUCH_OBJECT);
+		}
 
 		if (!ac->basedn) {
 			const char *str = talloc_asprintf(req, "Base-DN '%s' not found",
