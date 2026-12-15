@@ -470,11 +470,12 @@ static void dbwrap_watched_do_locked_fn(
 	db_watched_record_fini(state->wrec);
 }
 
-static NTSTATUS dbwrap_watched_do_locked(struct db_context *db, TDB_DATA key,
-					 void (*fn)(struct db_record *rec,
-						    TDB_DATA value,
-						    void *private_data),
-					 void *private_data)
+static NTSTATUS dbwrap_watched_do_locked_internal(
+	struct db_context *db,
+	TDB_DATA key,
+	bool local,
+	void (*fn)(struct db_record *rec, TDB_DATA value, void *private_data),
+	void *private_data)
 {
 	struct db_watched_ctx *ctx = talloc_get_type_abort(
 		db->private_data, struct db_watched_ctx);
@@ -487,8 +488,17 @@ static NTSTATUS dbwrap_watched_do_locked(struct db_context *db, TDB_DATA key,
 	};
 	NTSTATUS status;
 
-	status = dbwrap_do_locked(
-		ctx->backend, key, dbwrap_watched_do_locked_fn, &state);
+	if (local) {
+		status = dbwrap_do_locked_local(ctx->backend,
+						key,
+						dbwrap_watched_do_locked_fn,
+						&state);
+	} else {
+		status = dbwrap_do_locked(ctx->backend,
+					  key,
+					  dbwrap_watched_do_locked_fn,
+					  &state);
+	}
 	if (!NT_STATUS_IS_OK(status)) {
 		DBG_DEBUG("dbwrap_do_locked returned %s\n", nt_errstr(status));
 		return status;
@@ -499,6 +509,32 @@ static NTSTATUS dbwrap_watched_do_locked(struct db_context *db, TDB_DATA key,
 	dbwrap_watched_trigger_wakeup(state.msg_ctx, &wrec.wakeup.watcher);
 
 	return NT_STATUS_OK;
+}
+
+static NTSTATUS dbwrap_watched_do_locked(struct db_context *db,
+					 TDB_DATA key,
+					 void (*fn)(struct db_record *rec,
+						    TDB_DATA value,
+						    void *private_data),
+					 void *private_data)
+{
+	return dbwrap_watched_do_locked_internal(
+		db, key, false, fn, private_data);
+}
+
+/*
+ * Without this, dbwrap_do_locked_local() would fall back to
+ * dbwrap_do_locked() for watched databases
+ */
+
+static NTSTATUS dbwrap_watched_do_locked_local(
+	struct db_context *db,
+	TDB_DATA key,
+	void (*fn)(struct db_record *rec, TDB_DATA value, void *private_data),
+	void *private_data)
+{
+	return dbwrap_watched_do_locked_internal(
+		db, key, true, fn, private_data);
 }
 
 static void dbwrap_watched_record_prepare_wakeup(
@@ -962,6 +998,7 @@ struct db_context *db_open_watched(TALLOC_CTX *mem_ctx,
 
 	db->fetch_locked = dbwrap_watched_fetch_locked;
 	db->do_locked = dbwrap_watched_do_locked;
+	db->do_locked_local = dbwrap_watched_do_locked_local;
 	db->traverse = dbwrap_watched_traverse;
 	db->traverse_read = dbwrap_watched_traverse_read;
 	db->traverse_per_rec_persistent_read = dbwrap_watched_traverse_per_rec_persistent_read;
