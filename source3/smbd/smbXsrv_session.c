@@ -791,12 +791,19 @@ static NTSTATUS smbXsrv_session_global_try_id(uint32_t id, void *private_data)
 
 	state->id = id;
 
-	status = dbwrap_do_locked(state->db,
-				  key,
-				  smbXsrv_session_global_allocate_fn,
-				  state);
+	/*
+	 * Only take ids whose records live on this node in a cluster, so
+	 * that creating and deleting them does not involve other nodes
+	 */
+	status = dbwrap_do_locked_local(state->db,
+					key,
+					smbXsrv_session_global_allocate_fn,
+					state);
+	if (NT_STATUS_EQUAL(status, NT_STATUS_CLUSTER_INVALID_NODE)) {
+		return NT_STATUS_OBJECTID_EXISTS;
+	}
 	if (!NT_STATUS_IS_OK(status)) {
-		DBG_WARNING("dbwrap_do_locked() failed: %s\n",
+		DBG_WARNING("dbwrap_do_locked_local() failed: %s\n",
 			    nt_errstr(status));
 		return NT_STATUS_INTERNAL_DB_ERROR;
 	}
