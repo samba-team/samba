@@ -73,6 +73,11 @@ static int extended_final_callback(struct ldb_request *req, struct ldb_reply *ar
 	struct extended_search_context *ac;
 	ac = talloc_get_type(req->context, struct extended_search_context);
 
+	if (ares == NULL) {
+		return ldb_module_done(ac->req, NULL, NULL,
+				       LDB_ERR_OPERATIONS_ERROR);
+	}
+
 	if (ares->error != LDB_SUCCESS) {
 		ret = ldb_module_done(ac->req, ares->controls,
 				      ares->response, ares->error);
