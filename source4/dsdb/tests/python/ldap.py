@@ -3446,6 +3446,164 @@ nTSecurityDescriptor:: """ + desc_base64
         delete_force(self.ldb, user_dn)
 
 
+    def test_extended_dn_duplicate_sid(self):
+        """Test DN values given as <SID=...> matching more than one object
+
+        S-1-5-17 exists twice in a normal provision. The lookup of such
+        a value must not be ended while the search for it is still
+        running.
+        """
+        user_name = "testextendeddnduplicatesiduser"
+        user_dn = "CN=%s,%s" % (user_name, self.base_dn)
+        delete_force(self.ldb, user_dn)
+
+        self.ldb.add({"dn": user_dn,
+                      "objectClass": "user",
+                      "sAMAccountName": user_name})
+
+        # One in the domain and one in the configuration partition
+        matches = 0
+        for base in [self.base_dn, self.configuration_dn]:
+            res = self.ldb.search(base, scope=SCOPE_SUBTREE,
+                                  expression="(objectSid=S-1-5-17)",
+                                  attrs=["objectSid"])
+            matches += len(res)
+        self.assertGreater(matches, 1)
+
+        # A value that is deleted doesn't need to exist, the
+        # duplicate is handled like a missing object and the values
+        # are not present on the object.
+        #
+        # The second value lets extended_dn_store free the lookup
+        # of the first value and start the next lookup.
+        for i in range(3):
+            m = Message()
+            m.dn = Dn(self.ldb, user_dn)
+            m["seeAlso"] = MessageElement(["<SID=S-1-5-17>",
+                                           "<SID=S-1-5-11>"],
+                                          FLAG_MOD_DELETE,
+                                          "seeAlso")
+            try:
+                self.ldb.modify(m)
+                self.fail()
+            except LdbError as e:
+                (num, _) = e.args
+                self.assertEqual(num, ERR_NO_SUCH_ATTRIBUTE)
+
+            res = self.ldb.search(user_dn, scope=SCOPE_BASE,
+                                  attrs=["sAMAccountName"])
+            self.assertEqual(len(res), 1)
+
+        # A value that is added has to exist
+        m = Message()
+        m.dn = Dn(self.ldb, user_dn)
+        m["seeAlso"] = MessageElement(["<SID=S-1-5-17>",
+                                       "<SID=S-1-5-11>"],
+                                      FLAG_MOD_ADD,
+                                      "seeAlso")
+        try:
+            self.ldb.modify(m)
+            self.fail()
+        except LdbError as e:
+            (num, _) = e.args
+            self.assertEqual(num, ERR_CONSTRAINT_VIOLATION)
+
+        res = self.ldb.search(user_dn, scope=SCOPE_BASE,
+                              attrs=["seeAlso"])
+        self.assertEqual(len(res), 1)
+        self.assertNotIn("seeAlso", res[0])
+
+        delete_force(self.ldb, user_dn)
+
+    def test_extended_dn_duplicate_sid_deleted(self):
+        """Test DN values given as <SID=...> matching deleted objects
+
+        A deleted foreignSecurityPrincipal object keeps its objectSid
+        and adding the same foreign SID as a group member again creates
+        a new foreignSecurityPrincipal object, so the SID can match more
+        than two objects. The lookup of such a value must not be ended
+        while the search for it is still running.
+        """
+        rid = int.from_bytes(os.urandom(3), "little") + 1000
+        sid = "S-1-5-21-1111111111-2222222222-3333333333-%d" % rid
+        fsp_dn = "CN=%s,CN=ForeignSecurityPrincipals,%s" % (sid,
+                                                              self.base_dn)
+
+        user_name = "testextendeddnduplicatesiddeluser"
+        user_dn = "CN=%s,%s" % (user_name, self.base_dn)
+        delete_force(self.ldb, user_dn)
+        self.ldb.add({"dn": user_dn,
+                      "objectClass": "user",
+                      "sAMAccountName": user_name})
+
+        group_name = "testextendeddnduplicatesiddelgroup"
+        group_dn = "CN=%s,%s" % (group_name, self.base_dn)
+        delete_force(self.ldb, group_dn)
+        self.ldb.add({"dn": group_dn,
+                      "objectClass": "group",
+                      "sAMAccountName": group_name})
+
+        # Adding the foreign SID as a member creates the
+        # foreignSecurityPrincipal object, deleting it leaves a
+        # deleted object with the same objectSid.
+        for i in range(3):
+            m = Message()
+            m.dn = Dn(self.ldb, group_dn)
+            m["member"] = MessageElement("<SID=%s>" % sid,
+                                         FLAG_MOD_ADD,
+                                         "member")
+            self.ldb.modify(m)
+            if i < 2:
+                self.ldb.delete(fsp_dn)
+
+        res = self.ldb.search(self.base_dn, scope=SCOPE_SUBTREE,
+                              expression="(objectSid=%s)" % sid,
+                              attrs=["isDeleted"],
+                              controls=["show_deleted:1"])
+        self.assertEqual(len(res), 3)
+
+        # Without the fix the third match of the first value used
+        # the freed lookup.
+        for i in range(3):
+            m = Message()
+            m.dn = Dn(self.ldb, user_dn)
+            m["seeAlso"] = MessageElement(["<SID=%s>" % sid,
+                                           "<SID=S-1-5-11>"],
+                                          FLAG_MOD_DELETE,
+                                          "seeAlso")
+            try:
+                self.ldb.modify(m)
+                self.fail()
+            except LdbError as e:
+                (num, _) = e.args
+                self.assertEqual(num, ERR_NO_SUCH_ATTRIBUTE)
+
+            res = self.ldb.search(user_dn, scope=SCOPE_BASE,
+                                  attrs=["sAMAccountName"])
+            self.assertEqual(len(res), 1)
+
+        m = Message()
+        m.dn = Dn(self.ldb, user_dn)
+        m["seeAlso"] = MessageElement(["<SID=%s>" % sid,
+                                       "<SID=S-1-5-11>"],
+                                      FLAG_MOD_ADD,
+                                      "seeAlso")
+        try:
+            self.ldb.modify(m)
+            self.fail()
+        except LdbError as e:
+            (num, _) = e.args
+            self.assertEqual(num, ERR_CONSTRAINT_VIOLATION)
+
+        res = self.ldb.search(user_dn, scope=SCOPE_BASE,
+                              attrs=["seeAlso"])
+        self.assertEqual(len(res), 1)
+        self.assertNotIn("seeAlso", res[0])
+
+        delete_force(self.ldb, group_dn)
+        delete_force(self.ldb, fsp_dn)
+        delete_force(self.ldb, user_dn)
+
 class BaseDnTests(samba.tests.TestCase):
 
     def setUp(self):
