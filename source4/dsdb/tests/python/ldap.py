@@ -3322,6 +3322,47 @@ nTSecurityDescriptor:: """ + desc_base64
         self.assertEqual(len(res), 1)
         self.assertTrue(len(res[0]) > 3)
 
+    def test_lockoutTime_replace_and_delete(self):
+        """Test a single replace of lockoutTime followed by a delete
+
+        samldb has to see that lockoutTime gets deleted, not only the
+        value of the replace.
+        """
+        user_name = "testlockouttimereplacedeleteuser"
+        user_dn = "CN=%s,%s" % (user_name, self.base_dn)
+        delete_force(self.ldb, user_dn)
+
+        self.ldb.add({"dn": user_dn,
+                      "objectClass": "user",
+                      "sAMAccountName": user_name})
+
+        m = Message()
+        m.dn = Dn(self.ldb, user_dn)
+        m["lockoutTime"] = MessageElement("0", FLAG_MOD_REPLACE,
+                                          "lockoutTime")
+        self.ldb.modify(m)
+
+        for values in ([], ["0"]):
+            m = Message()
+            m.dn = Dn(self.ldb, user_dn)
+            m.add(MessageElement("0", FLAG_MOD_REPLACE,
+                                 "lockoutTime"))
+            m.add(MessageElement(values, FLAG_MOD_DELETE,
+                                 "lockoutTime"))
+            try:
+                self.ldb.modify(m)
+                self.fail()
+            except LdbError as e:
+                (num, _) = e.args
+                self.assertEqual(num, ERR_UNWILLING_TO_PERFORM)
+
+            res = self.ldb.search(user_dn, scope=SCOPE_BASE,
+                                  attrs=["lockoutTime"])
+            self.assertEqual(len(res), 1)
+            self.assertEqual(str(res[0]["lockoutTime"][0]), "0")
+
+        delete_force(self.ldb, user_dn)
+
     def test_multiple_primaryGroupID_replacements(self):
         user_name = "testmultipleprimarygroupidreplacementsuser"
         user_dn = "CN=%s,%s" % (user_name, self.base_dn)
