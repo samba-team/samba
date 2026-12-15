@@ -608,11 +608,51 @@ static void ldapsrv_BindSASL_done(struct tevent_req *subreq)
 		}
 	}
 
+	status = gensec_session_info(conn->gensec, call, &session_info);
+	if (!NT_STATUS_IS_OK(status)) {
+		result = LDAP_OPERATIONS_ERROR;
+		errstr = talloc_asprintf(reply,
+					 "SASL:[%s]: Failed to get session info: %s",
+					 req->creds.SASL.mechanism, nt_errstr(status));
+		goto do_reply;
+	}
+
 	if (context != NULL) {
+		bool is_anonymous = security_token_is_anonymous(
+			session_info->security_token);
+		/*
+		 * The wrapped buffers only need to hold a request
+		 * that ldapsrv_check_packet_size() allows for the
+		 * session and the overhead of the wrapping.
+		 *
+		 * The options are integers, a negative value means
+		 * no limit there, like in ldapsrv_check_packet_size().
+		 */
+		size_t max_request_size =
+			lpcfg_ldap_max_anonymous_request_size(conn->lp_ctx);
+		size_t max_wrapped_read_size =
+			TSTREAM_GENSEC_MAX_WRAPPED_READ_SIZE;
+
+		if (!is_anonymous) {
+			size_t max_auth_size =
+				lpcfg_ldap_max_authenticated_request_size(
+					conn->lp_ctx);
+
+			max_request_size = MAX(max_request_size,
+					       max_auth_size);
+		}
+
+		if (max_request_size <
+		    TSTREAM_GENSEC_MAX_WRAPPED_READ_SIZE - 64 * 1024)
+		{
+			max_wrapped_read_size = max_request_size + 64 * 1024;
+		}
+
 		context->conn = conn;
 		status = gensec_create_tstream(context,
 					       context->conn->gensec,
 					       context->conn->sockets.raw,
+					       max_wrapped_read_size,
 					       &context->sasl);
 		if (!NT_STATUS_IS_OK(status)) {
 			result = LDAP_OPERATIONS_ERROR;
@@ -621,15 +661,6 @@ static void ldapsrv_BindSASL_done(struct tevent_req *subreq)
 					 req->creds.SASL.mechanism, nt_errstr(status));
 			goto do_reply;
 		}
-	}
-
-	status = gensec_session_info(conn->gensec, call, &session_info);
-	if (!NT_STATUS_IS_OK(status)) {
-		result = LDAP_OPERATIONS_ERROR;
-		errstr = talloc_asprintf(reply,
-					 "SASL:[%s]: Failed to get session info: %s",
-					 req->creds.SASL.mechanism, nt_errstr(status));
-		goto do_reply;
 	}
 
 	talloc_unlink(conn, conn->session_info);

@@ -44,6 +44,7 @@ struct tstream_gensec {
 	} write;
 
 	struct {
+		size_t max_wrapped_size;
 		off_t ofs;
 		size_t left;
 		DATA_BLOB unwrapped;
@@ -53,6 +54,7 @@ struct tstream_gensec {
 _PUBLIC_ NTSTATUS _gensec_create_tstream(TALLOC_CTX *mem_ctx,
 					 struct gensec_security *gensec_security,
 					 struct tstream_context *plain_stream,
+					 size_t max_wrapped_read_size,
 					 struct tstream_context **_gensec_stream,
 					 const char *location)
 {
@@ -82,6 +84,12 @@ _PUBLIC_ NTSTATUS _gensec_create_tstream(TALLOC_CTX *mem_ctx,
 	tgss->write.max_wrapped_size = gensec_max_wrapped_size(gensec_security);
 
 	ZERO_STRUCT(tgss->read);
+	/*
+	 * The 4 byte length header allows sizes up to 4GB,
+	 * which would be allocated before any data arrives.
+	 */
+	tgss->read.max_wrapped_size = MIN(max_wrapped_read_size,
+					  TSTREAM_GENSEC_MAX_WRAPPED_READ_SIZE);
 
 	*_gensec_stream = gensec_stream;
 	return NT_STATUS_OK;
@@ -233,6 +241,9 @@ static int tstream_gensec_readv_next_vector(struct tstream_context *unix_stream,
 	struct tstream_gensec_readv_state *state =
 		talloc_get_type_abort(private_data,
 		struct tstream_gensec_readv_state);
+	struct tstream_gensec *tgss =
+		tstream_context_data(state->stream,
+		struct tstream_gensec);
 	struct iovec *vector;
 	size_t count = 1;
 
@@ -253,11 +264,7 @@ static int tstream_gensec_readv_next_vector(struct tstream_context *unix_stream,
 
 		msg_len = RIVAL(state->wrapped.hdr, 0);
 
-		/*
-		 * I got a Windows 2012R2 server responding with
-		 * a message of 0x1b28a33.
-		 */
-		if (msg_len > 0x0FFFFFFF) {
+		if (msg_len > tgss->read.max_wrapped_size) {
 			errno = EMSGSIZE;
 			return -1;
 		}

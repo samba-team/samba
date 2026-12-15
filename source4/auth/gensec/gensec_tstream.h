@@ -26,15 +26,27 @@
 struct gensec_context;
 struct tstream_context;
 
+/*
+ * The largest wrapped buffer (with its 4 byte length header) a
+ * gensec tstream accepts, larger values of max_wrapped_read_size
+ * are reduced to it.
+ *
+ * I got a Windows 2012R2 server responding with
+ * a message of 0x1b28a33.
+ */
+#define TSTREAM_GENSEC_MAX_WRAPPED_READ_SIZE 0x0FFFFFFF
+
 NTSTATUS _gensec_create_tstream(TALLOC_CTX *mem_ctx,
 				struct gensec_security *gensec_security,
 				struct tstream_context *plain_tstream,
+				size_t max_wrapped_read_size,
 				struct tstream_context **gensec_tstream,
 				const char *location);
 #define gensec_create_tstream(mem_ctx, gensec_security, \
-			      plain_tstream, gensec_tstream) \
+			      plain_tstream, max_wrapped_read_size, \
+			      gensec_tstream) \
 	_gensec_create_tstream(mem_ctx, gensec_security, \
-			       plain_tstream, gensec_tstream, \
-			       __location__)
+			       plain_tstream, max_wrapped_read_size, \
+			       gensec_tstream, __location__)
 
 #endif /* _GENSEC_TSTREAM_H_ */
