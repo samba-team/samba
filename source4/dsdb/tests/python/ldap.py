@@ -3368,6 +3368,42 @@ nTSecurityDescriptor:: """ + desc_base64
 
         delete_force(self.ldb, user_dn)
 
+    def test_primaryGroupID_replace_delete_add(self):
+        """Test that a value removed again by a delete is not checked
+        instead of the value added afterwards"""
+        user_name = "testprimarygroupidreplacedeleteadduser"
+        user_dn = "CN=%s,%s" % (user_name, self.base_dn)
+        delete_force(self.ldb, user_dn)
+
+        self.ldb.add({"dn": user_dn,
+                      "objectClass": "msDS-GroupManagedServiceAccount",
+                      "msDS-ManagedPasswordInterval": "30"})
+
+        # The replace and the delete cancel each other out, the stored
+        # value is 512 (Domain Admins), so it has to be checked and
+        # rejected.
+        m = Message()
+        m.dn = Dn(ldb, user_dn)
+        m.add(MessageElement("515", FLAG_MOD_REPLACE,
+                             "primaryGroupID"))
+        m.add(MessageElement("515", FLAG_MOD_DELETE,
+                             "primaryGroupID"))
+        m.add(MessageElement("512", FLAG_MOD_ADD,
+                             "primaryGroupID"))
+
+        try:
+            ldb.modify(m)
+            self.fail()
+        except LdbError as e:
+            (num, _) = e.args
+            self.assertEqual(num, ERR_UNWILLING_TO_PERFORM)
+
+        res = self.ldb.search(user_dn, scope=SCOPE_BASE,
+                              attrs=["primaryGroupID"])
+        self.assertEqual(res[0]["primaryGroupID"][0], b"515")
+
+        delete_force(self.ldb, user_dn)
+
 
 class BaseDnTests(samba.tests.TestCase):
 
