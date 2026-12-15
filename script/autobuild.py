@@ -1641,6 +1641,15 @@ class buildlist(object):
                 b.next = 0
                 b.done = False
 
+            todo = [b for b in self.tlist if not b.done]
+            if len(todo) == 1:
+                # Like a run of a single task (e.g. in gitlab),
+                # don't sleep randomly before starting it.
+                b = todo[0]
+                b.sequence = [("random-sleep", "sleep 1") + s[2:]
+                              if s[0] == "random-sleep" else s
+                              for s in b.sequence]
+
     def kill_kids(self):
         if self.tail_proc is not None:
             self.tail_proc.terminate()
