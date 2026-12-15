@@ -1591,6 +1591,7 @@ int dsdb_get_expected_new_values(TALLOC_CTX *mem_ctx,
 {
 	unsigned int i;
 	unsigned int el_count = 0;
+	unsigned int del_count = 0;
 	unsigned int val_count = 0;
 	size_t all_count = 0;
 	struct ldb_val *v = NULL;
@@ -1621,6 +1622,7 @@ int dsdb_get_expected_new_values(TALLOC_CTX *mem_ctx,
 			if ((operation == LDB_MODIFY) &&
 			    (LDB_FLAG_MOD_TYPE(msg->elements[i].flags)
 						== LDB_FLAG_MOD_DELETE)) {
+				del_count++;
 				continue;
 			}
 			el_count++;
@@ -1637,11 +1639,15 @@ int dsdb_get_expected_new_values(TALLOC_CTX *mem_ctx,
 		return LDB_SUCCESS;
 	}
 
-	if (el_count == 1 || val_count == 0) {
+	if (del_count == 0 && (el_count == 1 || val_count == 0)) {
 		/*
 		 * There is one effective element, which we can return as-is,
 		 * OR there are only elements with zero values -- any of which
 		 * will do.
+		 *
+		 * With delete elements the values have to be calculated
+		 * below, a delete after the add or replace removes the
+		 * values again.
 		 */
 		for (i = 0; i < msg->num_elements; i++) {
 			if (ldb_attr_cmp(msg->elements[i].name, attr_name) == 0) {
