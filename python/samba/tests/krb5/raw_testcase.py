@@ -125,6 +125,7 @@ from samba.tests.krb5.rfc4120_constants import (
     PADATA_PKINIT_KX,
     PADATA_PK_AS_REP,
     PADATA_PK_AS_REP_19,
+    PADATA_AS_CHECKSUM,
     PADATA_PK_AS_REQ,
     PADATA_PW_SALT,
     PADATA_REQ_ENC_PA_REP,
@@ -2712,6 +2713,11 @@ class RawKerberosTest(TestCase):
         if algorithm == str(krb5_asn1.id_sha512):
             return hashes.SHA512
 
+        # sha512WithRSAEncryption ([RFC4055] section 5), used by the
+        # Heimdal KDC for the Windows 2000 variant
+        if algorithm == '1.2.840.113549.1.1.13':
+            return hashes.SHA512
+
         self.fail(f'unknown hash algorithm {algorithm}')
 
     def hash_from_algorithm_id(self, algorithm_id):
@@ -3278,6 +3284,7 @@ class RawKerberosTest(TestCase):
                          strict_edata_checking=True,
                          using_pkinit=PkInit.NOT_USED,
                          pk_nonce=None,
+                         pk_win2k_as_checksum=False,
                          expect_edata=None,
                          expect_pac=True,
                          expect_client_claims=None,
@@ -3361,6 +3368,7 @@ class RawKerberosTest(TestCase):
             'strict_edata_checking': strict_edata_checking,
             'using_pkinit': using_pkinit,
             'pk_nonce': pk_nonce,
+            'pk_win2k_as_checksum': pk_win2k_as_checksum,
             'expect_edata': expect_edata,
             'expect_pac': expect_pac,
             'expect_client_claims': expect_client_claims,
@@ -3636,7 +3644,13 @@ class RawKerberosTest(TestCase):
         else:
             pk_as_rep = pa_dict.get(PADATA_PK_AS_REP_19)
             pk_as_rep_asn1_spec = krb5_asn1.PA_PK_AS_REP_Win2k
-            reply_key_pack_asn1_spec = krb5_asn1.ReplyKeyPack_Win2k
+            if kdc_exchange_dict.get('pk_win2k_as_checksum', False):
+                # With an empty KRB5-PADATA-AS-CHECKSUM in the request the
+                # reply contains the ReplyKeyPack of RFC 4556, including the
+                # asChecksum over the request ([MS-PKCA] 2.2.2).
+                reply_key_pack_asn1_spec = krb5_asn1.ReplyKeyPack
+            else:
+                reply_key_pack_asn1_spec = krb5_asn1.ReplyKeyPack_Win2k
             pk_win2k = True
         if pk_as_rep is not None:
             pk_as_rep = self.der_decode(pk_as_rep,
@@ -3710,8 +3724,14 @@ class RawKerberosTest(TestCase):
                     encrypted_key,
                     padding=asymmetric.padding.PKCS1v15())
 
-                self.assertEqual(str(krb5_asn1.id_signedData),
-                                 encrypted_content_info['contentType'])
+                if pk_win2k:
+                    # Heimdal uses id-data for the Windows 2000 variant.
+                    self.assertIn(encrypted_content_info['contentType'],
+                                  (str(krb5_asn1.id_signedData),
+                                   str(krb5_asn1.id_data)))
+                else:
+                    self.assertEqual(str(krb5_asn1.id_signedData),
+                                     encrypted_content_info['contentType'])
 
                 encrypted_content = encrypted_content_info['encryptedContent']
                 encryption_algorithm = encrypted_content_info[
@@ -3742,6 +3762,19 @@ class RawKerberosTest(TestCase):
                 first_tag = decrypted_content[0]
                 if first_tag == 0x30:  # ASN.1 SEQUENCE tag
                     signed_data = decrypted_content
+
+                    len_byte = decrypted_content[1]
+                    hdr_len = 2 + (len_byte & 0x7f if len_byte & 0x80 else 0)
+                    if pk_win2k and decrypted_content[hdr_len] == 0x06:
+                        # Heimdal wraps the SignedData of the Windows 2000
+                        # variant in a ContentInfo structure, which starts
+                        # with an OBJECT IDENTIFIER.
+                        content_info = self.der_decode(
+                            decrypted_content,
+                            asn1Spec=krb5_asn1.ContentInfo())
+                        self.assertEqual(str(krb5_asn1.id_signedData),
+                                         content_info['contentType'])
+                        signed_data = content_info['content']
                 else:
                     # Windows encodes the ASN.1 incorrectly, neglecting to add
                     # the SEQUENCE tag. We’ll have to prepend it ourselves in
@@ -3798,10 +3831,21 @@ class RawKerberosTest(TestCase):
                 else:
                     self.fail('we must have got SignedData')
 
-                self.assertEqual(str(krb5_asn1.id_pkinit_rkeyData),
-                                 content_type)
-                reply_key_pack = self.der_decode(
-                    content, asn1Spec=reply_key_pack_asn1_spec())
+                if pk_win2k:
+                    # Heimdal uses id-data for the Windows 2000 variant.
+                    self.assertIn(content_type,
+                                  (str(krb5_asn1.id_pkinit_rkeyData),
+                                   str(krb5_asn1.id_data)))
+                else:
+                    self.assertEqual(str(krb5_asn1.id_pkinit_rkeyData),
+                                     content_type)
+                try:
+                    reply_key_pack = self.der_decode(
+                        content, asn1Spec=reply_key_pack_asn1_spec())
+                except Exception as e:
+                    # e.g. a ReplyKeyPack with asChecksum when the client
+                    # did not ask for it
+                    self.fail(f'unexpected reply key package: {e}')
 
                 req_obj = kdc_exchange_dict['req_obj']
                 req_asn1Spec = kdc_exchange_dict['req_asn1Spec']
@@ -3817,7 +3861,7 @@ class RawKerberosTest(TestCase):
                     contents=reply_key['keyvalue'],
                     kvno=None)
 
-                if not pk_win2k:
+                if reply_key_pack_asn1_spec is krb5_asn1.ReplyKeyPack:
                     as_checksum = reply_key_pack['asChecksum']
 
                     # Verify the checksum over the AS request body.
@@ -3931,58 +3975,73 @@ class RawKerberosTest(TestCase):
             digest_algorithm = signer_info['digestAlgorithm']
             digest_hash_fn = self.hash_from_algorithm_id(digest_algorithm)
 
-            signed_attrs = signer_info['signedAttrs']
-            self.assertEqual(2, len(signed_attrs))
+            signed_attrs = signer_info.get('signedAttrs')
+            if pk_win2k and not signed_attrs:
+                # Heimdal signs the content of the Windows 2000 variant
+                # directly, without signed attributes.
+                signature_algorithm = signer_info['signatureAlgorithm']
+                hash_fn = self.hash_from_algorithm_id(signature_algorithm)
 
-            signed_attr0 = signed_attrs[0]
-            self.assertEqual(str(krb5_asn1.id_contentType),
-                             signed_attr0['type'])
-            signed_attr0_values = signed_attr0['values']
-            self.assertEqual(1, len(signed_attr0_values))
-            signed_attr0_value = self.der_decode(
-                signed_attr0_values[0],
-                asn1Spec=krb5_asn1.ContentType())
-            if using_pkinit is PkInit.DIFFIE_HELLMAN:
-                self.assertEqual(str(krb5_asn1.id_pkinit_DHKeyData),
-                                 signed_attr0_value)
+                kdc_public_key = kdc_certificate.public_key()
+                kdc_public_key.verify(
+                    signer_info['signature'],
+                    content,
+                    asymmetric.padding.PKCS1v15(),
+                    hash_fn())
+
+                self.assertFalse(signer_info.get('unsignedAttrs'))
             else:
-                self.assertEqual(str(krb5_asn1.id_pkinit_rkeyData),
-                                 signed_attr0_value)
+                self.assertEqual(2, len(signed_attrs))
 
-            signed_attr1 = signed_attrs[1]
-            self.assertEqual(str(krb5_asn1.id_messageDigest),
-                             signed_attr1['type'])
-            signed_attr1_values = signed_attr1['values']
-            self.assertEqual(1, len(signed_attr1_values))
-            message_digest = self.der_decode(signed_attr1_values[0],
-                                             krb5_asn1.MessageDigest())
+                signed_attr0 = signed_attrs[0]
+                self.assertEqual(str(krb5_asn1.id_contentType),
+                                 signed_attr0['type'])
+                signed_attr0_values = signed_attr0['values']
+                self.assertEqual(1, len(signed_attr0_values))
+                signed_attr0_value = self.der_decode(
+                    signed_attr0_values[0],
+                    asn1Spec=krb5_asn1.ContentType())
+                if using_pkinit is PkInit.DIFFIE_HELLMAN:
+                    self.assertEqual(str(krb5_asn1.id_pkinit_DHKeyData),
+                                     signed_attr0_value)
+                else:
+                    self.assertEqual(str(krb5_asn1.id_pkinit_rkeyData),
+                                     signed_attr0_value)
 
-            signature_algorithm = signer_info['signatureAlgorithm']
-            hash_fn = self.hash_from_algorithm_id(signature_algorithm)
+                signed_attr1 = signed_attrs[1]
+                self.assertEqual(str(krb5_asn1.id_messageDigest),
+                                 signed_attr1['type'])
+                signed_attr1_values = signed_attr1['values']
+                self.assertEqual(1, len(signed_attr1_values))
+                message_digest = self.der_decode(signed_attr1_values[0],
+                                                 krb5_asn1.MessageDigest())
 
-            # Compute the hash of the content to be signed. With the
-            # Diffie-Hellman key exchange, this signature is over the type
-            # KDCDHKeyInfo; otherwise, it is over the type ReplyKeyPack.
-            digest = hashes.Hash(digest_hash_fn(), default_backend())
-            digest.update(content)
-            digest = digest.finalize()
+                signature_algorithm = signer_info['signatureAlgorithm']
+                hash_fn = self.hash_from_algorithm_id(signature_algorithm)
 
-            # Verify the hash. Note: this is a non–constant time comparison.
-            self.assertEqual(digest, message_digest)
+                # Compute the hash of the content to be signed. With the
+                # Diffie-Hellman key exchange, this signature is over the type
+                # KDCDHKeyInfo; otherwise, it is over the type ReplyKeyPack.
+                digest = hashes.Hash(digest_hash_fn(), default_backend())
+                digest.update(content)
+                digest = digest.finalize()
 
-            # Re-encode the attributes ready for verifying the signature.
-            cms_attrs = self.der_encode(signed_attrs,
-                                        asn1Spec=krb5_asn1.CMSAttributes())
+                # Verify the hash. Note: this is a non–constant time comparison.
+                self.assertEqual(digest, message_digest)
 
-            # Verify the signature.
-            kdc_public_key = kdc_certificate.public_key()
-            kdc_public_key.verify(
-                signer_info['signature'],
-                cms_attrs,
-                asymmetric.padding.PKCS1v15(),
-                hash_fn())
+                # Re-encode the attributes ready for verifying the signature.
+                cms_attrs = self.der_encode(signed_attrs,
+                                            asn1Spec=krb5_asn1.CMSAttributes())
 
-            self.assertFalse(signer_info.get('unsignedAttrs'))
+                # Verify the signature.
+                kdc_public_key = kdc_certificate.public_key()
+                kdc_public_key.verify(
+                    signer_info['signature'],
+                    cms_attrs,
+                    asymmetric.padding.PKCS1v15(),
+                    hash_fn())
+
+                self.assertFalse(signer_info.get('unsignedAttrs'))
 
         if armor_key is not None:
             if PADATA_FX_FAST in pa_dict:
