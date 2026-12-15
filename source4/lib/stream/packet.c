@@ -26,6 +26,7 @@
 #include "lib/socket/socket.h"
 #include "lib/stream/packet.h"
 #include "libcli/raw/smb.h"
+#include "lib/util/bytearray.h"
 
 struct packet_context {
 	packet_callback_fn_t callback;
@@ -601,12 +602,24 @@ _PUBLIC_ NTSTATUS packet_full_request_nbt(void *private_data, DATA_BLOB blob, si
   work out if a packet is complete for protocols that use a 32 bit network byte
   order length
 */
-_PUBLIC_ NTSTATUS packet_full_request_u32(void *private_data, DATA_BLOB blob, size_t *size)
+/*
+  packets with a 4 byte length header, packets larger than 4MB
+  (without the 4 byte length) are rejected, e.g. for Kerberos
+*/
+_PUBLIC_ NTSTATUS packet_full_request_u32_4mb(void *private_data,
+					       DATA_BLOB blob,
+					       size_t *size)
 {
+	uint32_t len;
+
 	if (blob.length < 4) {
 		return STATUS_MORE_ENTRIES;
 	}
-	*size = 4 + RIVAL(blob.data, 0);
+	len = PULL_BE_U32(blob.data, 0);
+	if (len > 4 * 1024 * 1024) {
+		return NT_STATUS_INVALID_BUFFER_SIZE;
+	}
+	*size = 4 + len;
 	if (*size > blob.length) {
 		return STATUS_MORE_ENTRIES;
 	}
