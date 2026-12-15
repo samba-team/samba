@@ -1,0 +1,2 @@
+^samba.tests.libsmb_cluster_open.samba.tests.libsmb_cluster_open.ClusterOpenTests.test_sessions_no_remote_calls\(clusteredmember:local\)
+^samba.tests.libsmb_cluster_open.samba.tests.libsmb_cluster_open.ClusterOpenTests.test_tcons_no_remote_calls\(clusteredmember:local\)

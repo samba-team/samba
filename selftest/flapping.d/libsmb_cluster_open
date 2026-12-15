@@ -1,5 +1,6 @@
-# These tests count the calls ctdbd serves for smbXsrv_open_global.tdb
-# on behalf of other nodes around a few opens. ctdb counts the
+# These tests count the calls ctdbd serves for smbXsrv_open_global.tdb,
+# smbXsrv_session_global.tdb and smbXsrv_tcon_global.tdb on behalf of
+# other nodes around a few opens or connects. ctdb counts the
 # migrations of its vacuuming the same way, so a vacuum run cleaning up
 # records left by earlier activity during the measurement makes them
 # fail without a regression. They are meant as a consistency check for

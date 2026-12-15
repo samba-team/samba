@@ -15,7 +15,8 @@
 # along with this program.  If not, see <http://www.gnu.org/licenses/>.
 #
 
-"""Inter-node ctdb traffic caused by opens in a cluster."""
+"""Inter-node ctdb traffic caused by opens, session setups and tree
+connects in a cluster."""
 
 import os
 import subprocess
@@ -110,3 +111,35 @@ class ClusterOpenTests(samba.tests.libsmb.LibsmbTests):
                              num_opens // 20,
                              "%d of %d opens caused remote calls" %
                              (after - before, num_opens))
+
+    def check_connects_no_remote_calls(self, db_name):
+        """New connections to one node, each with a session setup and a
+        tree connect, must not ask another node for their db_name
+        records"""
+        server = samba.tests.env_get_var_value("CTDB_SERVER_NAME_NODE0")
+        num_connects = 40
+
+        before = self.served_calls(db_name)
+
+        for _ in range(num_connects):
+            conn = libsmb.Conn(server, "tmp", self.lp, self.creds)
+            del conn
+
+        after = self.served_calls(db_name)
+
+        # With random keys about (N-1)/N of the connects go to another
+        # node. Leave a little room for unrelated activity.
+        self.assertLessEqual(after - before,
+                             num_connects // 20,
+                             "%d of %d connects caused remote calls" %
+                             (after - before, num_connects))
+
+    def test_sessions_no_remote_calls(self):
+        """Session setups must not ask another node for their
+        smbXsrv_session_global.tdb records"""
+        self.check_connects_no_remote_calls("smbXsrv_session_global.tdb")
+
+    def test_tcons_no_remote_calls(self):
+        """Tree connects must not ask another node for their
+        smbXsrv_tcon_global.tdb records"""
+        self.check_connects_no_remote_calls("smbXsrv_tcon_global.tdb")
