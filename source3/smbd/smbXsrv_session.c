@@ -20,6 +20,7 @@
 
 #include "includes.h"
 #include "smbXsrv_session.h"
+#include "smbXsrv_global_id.h"
 #include "system/filesys.h"
 #include <tevent.h>
 #include "lib/util/server_id.h"
@@ -706,95 +707,148 @@ static NTSTATUS smbXsrv_session_global_verify_record(
 	struct smbXsrv_session_global **_g,
 	uint32_t *pseqnum);
 
-static NTSTATUS smbXsrv_session_global_allocate(struct db_context *db,
-					TALLOC_CTX *mem_ctx,
-					struct smbXsrv_session_global **_global)
+static NTSTATUS smbXsrv_session_global_store_rec(
+	struct db_record *rec,
+	TDB_DATA oldval,
+	struct smbXsrv_session_global *global);
+
+struct smbXsrv_session_global_allocate_state {
+	struct db_context *db;
+	struct smbXsrv_session_global *global;
+	bool wire_id_is_global_id;
+	uint32_t id;
+	NTSTATUS status;
+};
+
+static void smbXsrv_session_global_allocate_fn(struct db_record *rec,
+					       TDB_DATA oldval,
+					       void *private_data)
 {
-	uint32_t i;
-	struct smbXsrv_session_global *global = NULL;
-	uint32_t last_free = 0;
-	const uint32_t min_tries = 3;
+	struct smbXsrv_session_global_allocate_state *state = private_data;
+	struct smbXsrv_session_global *global = state->global;
+	TDB_DATA key = dbwrap_record_get_key(rec);
+	NTSTATUS status;
 
-	*_global = NULL;
-
-	global = talloc_zero(mem_ctx, struct smbXsrv_session_global);
-	if (global == NULL) {
-		return NT_STATUS_NO_MEMORY;
-	}
-	talloc_set_destructor(global, smbXsrv_session_global_destructor);
+	status = smbXsrv_session_global_verify_record(
+		key, oldval, NULL, NULL, NULL);
 
 	/*
-	 * Here we just randomly try the whole 32-bit space
-	 *
-	 * We use just 32-bit, because we want to reuse the
-	 * ID for SRVSVC.
+	 * Unless we claim it below, try another id
 	 */
-	for (i = 0; i < UINT32_MAX; i++) {
-		TDB_DATA key;
-		TDB_DATA val;
-		NTSTATUS status;
-		uint32_t id;
+	state->status = NT_STATUS_OBJECTID_EXISTS;
 
-		if (i >= min_tries && last_free != 0) {
-			id = last_free;
-		} else {
-			id = generate_random();
+	if (NT_STATUS_EQUAL(status, NT_STATUS_FATAL_APP_EXIT)) {
+		/*
+		 * smbd crashed. Only remove the record, don't reuse
+		 * its id right away.
+		 */
+		status = dbwrap_record_delete(rec);
+		if (!NT_STATUS_IS_OK(status)) {
+			DBG_WARNING("dbwrap_record_delete() failed "
+				    "for record %" PRIu32 ": %s\n",
+				    state->id,
+				    nt_errstr(status));
 		}
-		if (id == 0) {
-			id++;
-		}
-		if (id == UINT32_MAX) {
-			id--;
-		}
-
-		global->db_rec = smbXsrv_session_global_fetch_locked(db, id,
-								     mem_ctx);
-		if (global->db_rec == NULL) {
-			talloc_free(global);
-			return NT_STATUS_INSUFFICIENT_RESOURCES;
-		}
-
-		key = dbwrap_record_get_key(global->db_rec);
-		val = dbwrap_record_get_value(global->db_rec);
-
-		status = smbXsrv_session_global_verify_record(
-			key, val, NULL, NULL, NULL);
-
-		if (NT_STATUS_EQUAL(status, NT_STATUS_FATAL_APP_EXIT)) {
-			/*
-			 * This happens if a smbd crashed
-			 * and did not cleanup the record.
-			 */
-			dbwrap_record_delete(global->db_rec);
-
-			if (i < min_tries) {
-				/*
-				 * The session_id is free now,
-				 * but was not free before.
-				 *
-				 * If this is one of our first tries,
-				 * then we try to find a real free one.
-				 */
-				if (last_free == 0) {
-					last_free = id;
-				}
-				TALLOC_FREE(global->db_rec);
-				continue;
-			}
-		} else if (!NT_STATUS_EQUAL(status, NT_STATUS_NOT_FOUND)) {
-			TALLOC_FREE(global->db_rec);
-			continue;
-		}
-
-		global->session_global_id = id;
-
-		*_global = global;
-		return NT_STATUS_OK;
+		return;
 	}
 
-	/* should not be reached */
-	talloc_free(global);
-	return NT_STATUS_INTERNAL_ERROR;
+	if (!NT_STATUS_EQUAL(status, NT_STATUS_NOT_FOUND)) {
+		return;
+	}
+
+	/*
+	 * Found an empty slot, claim it with the complete record
+	 */
+	global->session_global_id = state->id;
+	if (state->wire_id_is_global_id) {
+		global->session_wire_id = state->id;
+	}
+
+	state->status = smbXsrv_session_global_store_rec(rec, oldval, global);
+	if (!NT_STATUS_IS_OK(state->status)) {
+		/*
+		 * Not ours, smbXsrv_session_create() must not remove it
+		 */
+		global->session_global_id = 0;
+		DBG_WARNING("smbXsrv_session_global_store_rec() for "
+			    "id %" PRIu32 " failed: %s\n",
+			    state->id,
+			    nt_errstr(state->status));
+	}
+}
+
+static uint32_t smbXsrv_session_global_random_id(void *private_data)
+{
+	return generate_random();
+}
+
+static NTSTATUS smbXsrv_session_global_try_id(uint32_t id, void *private_data)
+{
+	struct smbXsrv_session_global_allocate_state *state = private_data;
+	uint8_t key_buf[SMBXSRV_SESSION_GLOBAL_TDB_KEY_SIZE];
+	TDB_DATA key = smbXsrv_session_global_id_to_key(id, key_buf);
+	NTSTATUS status;
+
+	state->id = id;
+
+	status = dbwrap_do_locked(state->db,
+				  key,
+				  smbXsrv_session_global_allocate_fn,
+				  state);
+	if (!NT_STATUS_IS_OK(status)) {
+		DBG_WARNING("dbwrap_do_locked() failed: %s\n",
+			    nt_errstr(status));
+		return NT_STATUS_INTERNAL_DB_ERROR;
+	}
+	return state->status;
+}
+
+/*
+ * Find a free global id and store "global" under it. With
+ * wire_id_is_global_id (SMB2) the wire id is the global id.
+ */
+
+static NTSTATUS smbXsrv_session_global_allocate(
+	struct db_context *db,
+	struct smbXsrv_session_global *global,
+	bool wire_id_is_global_id)
+{
+	struct smbXsrv_session_global_allocate_state state = {
+		.db = db,
+		.global = global,
+		.wire_id_is_global_id = wire_id_is_global_id,
+	};
+	uint32_t id = 0;
+	NTSTATUS status;
+
+	status = smbXsrv_global_id_allocate(smbXsrv_session_global_random_id,
+					    smbXsrv_session_global_try_id,
+					    &state,
+					    &id);
+	if (!NT_STATUS_IS_OK(status)) {
+		return status;
+	}
+
+	DBG_DEBUG("Found slot %" PRIu32 "\n", id);
+	return NT_STATUS_OK;
+}
+
+/*
+ * Remove the record of a session that failed to be set up
+ */
+
+static void smbXsrv_session_global_remove(struct db_context *db, uint32_t id)
+{
+	uint8_t key_buf[SMBXSRV_SESSION_GLOBAL_TDB_KEY_SIZE];
+	TDB_DATA key = smbXsrv_session_global_id_to_key(id, key_buf);
+	NTSTATUS status;
+
+	status = dbwrap_delete(db, key);
+	if (!NT_STATUS_IS_OK(status)) {
+		DBG_WARNING("dbwrap_delete() for id %" PRIu32 " failed: %s\n",
+			    id,
+			    nt_errstr(status));
+	}
 }
 
 static NTSTATUS smbXsrv_session_global_parse_record(
@@ -926,7 +980,10 @@ static NTSTATUS smbXsrv_session_global_verify_record(
 	return NT_STATUS_OK;
 }
 
-static NTSTATUS smbXsrv_session_global_store(struct smbXsrv_session_global *global)
+static NTSTATUS smbXsrv_session_global_store_rec(
+	struct db_record *rec,
+	TDB_DATA oldval,
+	struct smbXsrv_session_global *global)
 {
 	struct smbXsrv_session_globalB global_blob;
 	DATA_BLOB blob = data_blob_null;
@@ -941,16 +998,15 @@ static NTSTATUS smbXsrv_session_global_store(struct smbXsrv_session_global *glob
 	 * store the information in the old format.
 	 */
 
-	key = dbwrap_record_get_key(global->db_rec);
-	val = dbwrap_record_get_value(global->db_rec);
+	key = dbwrap_record_get_key(rec);
 
 	global_blob = (struct smbXsrv_session_globalB){
 		.version = smbXsrv_version_global_current(),
 		.info.info1 = global,
 	};
 
-	if (val.dsize >= 8) {
-		global_blob.seqnum = IVAL(val.dptr, 4);
+	if (oldval.dsize >= 8) {
+		global_blob.seqnum = IVAL(oldval.dptr, 4);
 	}
 	global_blob.seqnum += 1;
 
@@ -964,18 +1020,16 @@ static NTSTATUS smbXsrv_session_global_store(struct smbXsrv_session_global *glob
 		DBG_WARNING("key '%s' ndr_push - %s\n",
 			    tdb_data_dbg(key),
 			    nt_errstr(status));
-		TALLOC_FREE(global->db_rec);
 		return status;
 	}
 
 	val = make_tdb_data(blob.data, blob.length);
-	status = dbwrap_record_store(global->db_rec, val, DBWRAP_REPLACE);
+	status = dbwrap_record_store(rec, val, DBWRAP_REPLACE);
 	TALLOC_FREE(blob.data);
 	if (!NT_STATUS_IS_OK(status)) {
 		DBG_WARNING("key '%s' store - %s\n",
 			    tdb_data_dbg(key),
 			    nt_errstr(status));
-		TALLOC_FREE(global->db_rec);
 		return status;
 	}
 
@@ -984,9 +1038,20 @@ static NTSTATUS smbXsrv_session_global_store(struct smbXsrv_session_global *glob
 		NDR_PRINT_DEBUG(smbXsrv_session_globalB, &global_blob);
 	}
 
-	TALLOC_FREE(global->db_rec);
-
 	return NT_STATUS_OK;
+}
+
+static NTSTATUS smbXsrv_session_global_store(
+	struct smbXsrv_session_global *global)
+{
+	TDB_DATA oldval = dbwrap_record_get_value(global->db_rec);
+	NTSTATUS status;
+
+	status = smbXsrv_session_global_store_rec(global->db_rec,
+						  oldval,
+						  global);
+	TALLOC_FREE(global->db_rec);
+	return status;
 }
 
 struct smb2srv_session_close_previous_state {
@@ -1302,6 +1367,7 @@ NTSTATUS smbXsrv_session_create(struct smbXsrv_connection *conn,
 	TDB_DATA val;
 	struct smbXsrv_session_global *global = NULL;
 	struct smbXsrv_channel_global *channel = NULL;
+	bool smb2 = (conn->protocol >= PROTOCOL_SMB2_02);
 	NTSTATUS status;
 
 	if (table->local.num_sessions >= table->local.max_sessions) {
@@ -1318,44 +1384,21 @@ NTSTATUS smbXsrv_session_create(struct smbXsrv_connection *conn,
 	session->client = conn->client;
 	session->homes_snum = -1;
 
-	status = smbXsrv_session_global_allocate(table->global.db_ctx,
-						 session,
-						 &global);
-	if (!NT_STATUS_IS_OK(status)) {
-		TALLOC_FREE(session);
-		return status;
+	global = talloc_zero(session, struct smbXsrv_session_global);
+	if (global == NULL) {
+		status = NT_STATUS_NO_MEMORY;
+		goto fail;
 	}
+	talloc_set_destructor(global, smbXsrv_session_global_destructor);
 	session->global = global;
 
-	if (conn->protocol >= PROTOCOL_SMB2_02) {
-		uint64_t id = global->session_global_id;
-
+	if (smb2) {
 		global->connection_dialect = conn->smb2.server.dialect;
 		global->client_guid = conn->smb2.client.guid;
 
-		global->session_wire_id = id;
-
 		status = smb2srv_tcon_table_init(session);
 		if (!NT_STATUS_IS_OK(status)) {
-			TALLOC_FREE(session);
-			return status;
-		}
-
-		session->local_id = global->session_global_id;
-
-		local_rec = smbXsrv_session_local_fetch_locked(
-						table->local.db_ctx,
-						session->local_id,
-						session /* TALLOC_CTX */);
-		if (local_rec == NULL) {
-			TALLOC_FREE(session);
-			return NT_STATUS_NO_MEMORY;
-		}
-
-		val = dbwrap_record_get_value(local_rec);
-		if (val.dsize != 0) {
-			TALLOC_FREE(session);
-			return NT_STATUS_INTERNAL_DB_CORRUPTION;
+			goto fail;
 		}
 	} else {
 
@@ -1366,8 +1409,7 @@ NTSTATUS smbXsrv_session_create(struct smbXsrv_connection *conn,
 							&local_rec,
 							&session->local_id);
 		if (!NT_STATUS_IS_OK(status)) {
-			TALLOC_FREE(session);
-			return status;
+			goto fail;
 		}
 
 		global->session_wire_id = session->local_id;
@@ -1378,8 +1420,38 @@ NTSTATUS smbXsrv_session_create(struct smbXsrv_connection *conn,
 
 	status = smbXsrv_session_add_channel(session, conn, now, &channel);
 	if (!NT_STATUS_IS_OK(status)) {
-		TALLOC_FREE(session);
-		return status;
+		goto fail;
+	}
+
+	/*
+	 * Store the complete record, failures after this remove it
+	 */
+	status = smbXsrv_session_global_allocate(table->global.db_ctx,
+						 global,
+						 smb2);
+	if (!NT_STATUS_IS_OK(status)) {
+		DBG_WARNING("smbXsrv_session_global_allocate() failed: %s\n",
+			    nt_errstr(status));
+		goto fail;
+	}
+
+	if (smb2) {
+		session->local_id = global->session_global_id;
+
+		local_rec = smbXsrv_session_local_fetch_locked(
+			table->local.db_ctx,
+			session->local_id,
+			session /* TALLOC_CTX */);
+		if (local_rec == NULL) {
+			status = NT_STATUS_NO_MEMORY;
+			goto fail;
+		}
+
+		val = dbwrap_record_get_value(local_rec);
+		if (val.dsize != 0) {
+			status = NT_STATUS_INTERNAL_DB_CORRUPTION;
+			goto fail;
+		}
 	}
 
 	ptr = session;
@@ -1387,21 +1459,11 @@ NTSTATUS smbXsrv_session_create(struct smbXsrv_connection *conn,
 	status = dbwrap_record_store(local_rec, val, DBWRAP_REPLACE);
 	TALLOC_FREE(local_rec);
 	if (!NT_STATUS_IS_OK(status)) {
-		TALLOC_FREE(session);
-		return status;
+		goto fail;
 	}
 	table->local.num_sessions += 1;
 
 	talloc_set_destructor(session, smbXsrv_session_destructor);
-
-	status = smbXsrv_session_global_store(global);
-	if (!NT_STATUS_IS_OK(status)) {
-		DBG_ERR("global_id (0x%08x) store failed - %s\n",
-			session->global->session_global_id,
-			nt_errstr(status));
-		TALLOC_FREE(session);
-		return status;
-	}
 
 	if (DEBUGLVL(DBGLVL_DEBUG)) {
 		struct smbXsrv_sessionB session_blob = {
@@ -1416,6 +1478,14 @@ NTSTATUS smbXsrv_session_create(struct smbXsrv_connection *conn,
 
 	*_session = session;
 	return NT_STATUS_OK;
+
+fail:
+	if ((global != NULL) && (global->session_global_id != 0)) {
+		smbXsrv_session_global_remove(table->global.db_ctx,
+					      global->session_global_id);
+	}
+	TALLOC_FREE(session);
+	return status;
 }
 
 NTSTATUS smbXsrv_session_add_channel(struct smbXsrv_session *session,
