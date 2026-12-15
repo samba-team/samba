@@ -842,10 +842,6 @@ static void smbXsrv_session_global_verify_record(struct db_record *db_rec,
 			    tdb_data_dbg(key),
 			    nt_errstr(status));
 		TALLOC_FREE(frame);
-		*is_free = true;
-		if (was_free) {
-			*was_free = true;
-		}
 		return;
 	}
 
@@ -860,10 +856,6 @@ static void smbXsrv_session_global_verify_record(struct db_record *db_rec,
 			global_blob.version);
 		NDR_PRINT_DEBUG(smbXsrv_session_globalB, &global_blob);
 		TALLOC_FREE(frame);
-		*is_free = true;
-		if (was_free) {
-			*was_free = true;
-		}
 		return;
 	}
 
@@ -1094,6 +1086,14 @@ static void smb2srv_session_close_previous_check(struct tevent_req *req)
 					     &seqnum);
 
 	if (is_free) {
+		tevent_req_done(req);
+		return;
+	}
+
+	if (global == NULL) {
+		/*
+		 * Invalid record, there is nothing to close
+		 */
 		tevent_req_done(req);
 		return;
 	}
@@ -2452,6 +2452,14 @@ NTSTATUS smb2srv_session_lookup_global(struct smbXsrv_client *client,
 					     &session->global,
 					     NULL);
 	if (is_free) {
+		TALLOC_FREE(frame);
+		return NT_STATUS_USER_SESSION_DELETED;
+	}
+
+	if (session->global == NULL) {
+		/*
+		 * Invalid record
+		 */
 		TALLOC_FREE(frame);
 		return NT_STATUS_USER_SESSION_DELETED;
 	}
