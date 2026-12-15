@@ -48,6 +48,7 @@ from samba.tests.krb5.kdc_base_test import KDCBaseTest
 from samba.tests.krb5.raw_testcase import PkInit, RawKerberosTest
 from samba.tests.krb5.rfc4120_constants import (
     DES_EDE3_CBC,
+    KDC_ERR_BAD_INTEGRITY,
     KDC_ERR_CLIENT_NOT_TRUSTED,
     KDC_ERR_ETYPE_NOSUPP,
     KDC_ERR_KEY_EXPIRED,
@@ -63,6 +64,7 @@ from samba.tests.krb5.rfc4120_constants import (
     PADATA_AS_FRESHNESS,
     PADATA_ENC_TIMESTAMP,
     PADATA_PK_AS_REP_19,
+    PADATA_AS_CHECKSUM,
     PADATA_PK_AS_REQ,
 )
 import samba.tests.krb5.rfc4120_pyasn1 as krb5_asn1
@@ -202,7 +204,7 @@ class PkInitTests(KDCBaseTest):
     def test_pkinit_computer_win2k(self):
         """Test public-key Windows 2000 PK-INIT with a computer account."""
         client_creds = self._get_creds(self.AccountType.COMPUTER)
-        target_creds = self.get_service_creds()
+        target_creds = self.get_krbtgt_creds()
 
         self._pkinit_req(client_creds, target_creds, win2k_variant=True)
 
@@ -224,9 +226,81 @@ class PkInitTests(KDCBaseTest):
     def test_pkinit_service_win2k(self):
         """Test public-key Windows 2000 PK-INIT with a service account."""
         client_creds = self._get_creds(self.AccountType.MANAGED_SERVICE)
-        target_creds = self.get_service_creds()
+        target_creds = self.get_krbtgt_creds()
 
         self._pkinit_req(client_creds, target_creds, win2k_variant=True)
+
+    def test_pkinit_win2k_as_checksum(self):
+        """Test public-key Windows 2000 PK-INIT with an empty
+        KRB5-PADATA-AS-CHECKSUM, the reply contains the asChecksum over the
+        request."""
+        client_creds = self._get_creds()
+        target_creds = self.get_krbtgt_creds()
+
+        self._pkinit_req(client_creds, target_creds,
+                         win2k_variant=True,
+                         win2k_as_checksum=True)
+
+    def test_pkinit_computer_win2k_as_checksum(self):
+        """Test public-key Windows 2000 PK-INIT with an empty
+        KRB5-PADATA-AS-CHECKSUM and a computer account."""
+        client_creds = self._get_creds(self.AccountType.COMPUTER)
+        target_creds = self.get_krbtgt_creds()
+
+        self._pkinit_req(client_creds, target_creds,
+                         win2k_variant=True,
+                         win2k_as_checksum=True)
+
+    def test_pkinit_win2k_as_checksum_service_ticket(self):
+        """Test that public-key Windows 2000 PK-INIT is rejected for a service
+        ticket also with an empty KRB5-PADATA-AS-CHECKSUM. The asChecksum
+        only lets the client detect a modified request, it doesn't bind the
+        signed AuthPack to the sname."""
+        client_creds = self._get_creds()
+        target_creds = self.get_service_creds()
+
+        self._pkinit_req(client_creds, target_creds,
+                         win2k_variant=True,
+                         win2k_as_checksum=True,
+                         expect_error=KDC_ERR_BAD_INTEGRITY)
+
+    def test_pkinit_win2k_service_ticket(self):
+        """Test that public-key Windows 2000 PK-INIT is rejected for a service
+        ticket. The signed Win2k AuthPack has no checksum over the request
+        body, so the sname is not bound to the signature."""
+        client_creds = self._get_creds()
+        target_creds = self.get_service_creds()
+
+        self._pkinit_req(client_creds, target_creds,
+                         win2k_variant=True,
+                         expect_error=KDC_ERR_BAD_INTEGRITY)
+
+    def test_pkinit_win2k_wrong_kdc_name(self):
+        """Test public-key Windows 2000 PK-INIT with a kdcName that is not the
+        TGS of the realm."""
+        client_creds = self._get_creds()
+        target_creds = self.get_krbtgt_creds()
+        service_creds = self.get_service_creds()
+
+        kdc_name = self.PrincipalName_create(
+            name_type=NT_PRINCIPAL,
+            names=['host', service_creds.get_username()[:-1]])
+
+        self._pkinit_req(client_creds, target_creds,
+                         win2k_variant=True,
+                         win2k_kdc_name=kdc_name,
+                         expect_error=KDC_ERR_BAD_INTEGRITY)
+
+    def test_pkinit_win2k_wrong_kdc_realm(self):
+        """Test public-key Windows 2000 PK-INIT with a kdcRealm that is not
+        the realm of the request."""
+        client_creds = self._get_creds()
+        target_creds = self.get_krbtgt_creds()
+
+        self._pkinit_req(client_creds, target_creds,
+                         win2k_variant=True,
+                         win2k_kdc_realm='OTHER.' + target_creds.get_realm(),
+                         expect_error=KDC_ERR_BAD_INTEGRITY)
 
     def test_pkinit_no_supported_cms_types(self):
         """Test public-key PK-INIT, excluding the supportedCmsTypes field. This
@@ -287,7 +361,7 @@ class PkInitTests(KDCBaseTest):
     def test_pkinit_sha256_signature_win2k(self):
         """Test public-key Windows 2000 PK-INIT with a SHA256 signature."""
         client_creds = self._get_creds()
-        target_creds = self.get_service_creds()
+        target_creds = self.get_krbtgt_creds()
 
         self._pkinit_req(
             client_creds, target_creds,
@@ -317,7 +391,7 @@ class PkInitTests(KDCBaseTest):
         """Test public-key Windows 2000 PK-INIT with a SHA256 certificate
         signature."""
         client_creds = self._get_creds()
-        target_creds = self.get_service_creds()
+        target_creds = self.get_krbtgt_creds()
 
         self._pkinit_req(
             client_creds, target_creds,
@@ -1697,6 +1771,9 @@ class PkInitTests(KDCBaseTest):
                     certificate_signature=None,
                     freshness_token=None,
                     win2k_variant=False,
+                    win2k_kdc_name=None,
+                    win2k_kdc_realm=None,
+                    win2k_as_checksum=False,
                     expect_matching_nt_hash_in_pac=True,
                     target_sname=None
                     ):
@@ -1762,8 +1839,12 @@ class PkInitTests(KDCBaseTest):
             ctime, cusec = self.get_KerberosTimeWithUsec()
 
             if win2k_variant:
-                krbtgt_sname = self.get_krbtgt_sname()
-                krbtgt_realm = self.get_krbtgt_creds().get_realm()
+                krbtgt_sname = win2k_kdc_name
+                if krbtgt_sname is None:
+                    krbtgt_sname = self.get_krbtgt_sname()
+                krbtgt_realm = win2k_kdc_realm
+                if krbtgt_realm is None:
+                    krbtgt_realm = self.get_krbtgt_creds().get_realm()
             else:
                 krbtgt_sname = None
                 krbtgt_realm = None
@@ -1915,6 +1996,10 @@ class PkInitTests(KDCBaseTest):
                        if win2k_variant
                        else PADATA_PK_AS_REQ)
             padata = [self.PA_DATA_create(pa_type, pk_as_req)]
+            if win2k_as_checksum:
+                # An empty KRB5-PADATA-AS-CHECKSUM asks for the asChecksum
+                # in the reply ([MS-PKCA] 2.2.2).
+                padata.append(self.PA_DATA_create(PADATA_AS_CHECKSUM, b''))
 
             return padata, req_body
 
@@ -1985,6 +2070,7 @@ class PkInitTests(KDCBaseTest):
             kdc_options=str(kdc_options),
             using_pkinit=using_pkinit,
             pk_nonce=pk_nonce,
+            pk_win2k_as_checksum=win2k_as_checksum,
             expect_edata=expect_edata,
             expected_status=expected_status,
             expect_matching_nt_hash_in_pac=expect_matching_nt_hash_in_pac)

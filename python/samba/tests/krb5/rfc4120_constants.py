@@ -76,6 +76,9 @@ PADATA_PK_AS_REQ_19 = int(
     krb5_asn1.PADataTypeValues('kRB5-PADATA-PK-AS-REQ-19'))
 PADATA_PK_AS_REP_19 = int(
     krb5_asn1.PADataTypeValues('kRB5-PADATA-PK-AS-REP-19'))
+# Called PA-PK-AS-09-BINDING by Heimdal
+PADATA_AS_CHECKSUM = int(
+    krb5_asn1.PADataTypeValues('kRB5-PADATA-AS-CHECKSUM'))
 PADATA_PW_SALT = int(
     krb5_asn1.PADataTypeValues('kRB5-PADATA-PW-SALT'))
 PADATA_SUPPORTED_ETYPES = int(
