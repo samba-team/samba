@@ -568,6 +568,8 @@ plantestsuite("samba.unittests.become_daemon", "none",
               [os.path.join(bindir(), "default/lib/util/test_become_daemon")])
 plantestsuite("samba.unittests.json_logging", "none",
               [os.path.join(bindir(), "default/lib/util/test_json_logging")])
+plantestsuite("samba.unittests.messaging_dgm_expire", "none",
+              [os.path.join(bindir(), "default/lib/messaging/test_messaging_dgm_expire")])
 plantestsuite("samba.unittests.stable_sort", "none",
               [os.path.join(bindir(), "default/lib/util/test_stable_sort")])
 plantestsuite("samba.unittests.test_string_sub", "none",

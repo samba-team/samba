@@ -14,3 +14,18 @@ bld.SAMBA_LIBRARY('messages_dgm',
                        samba-util
                        ''',
                   private_library=True)
+
+bld.SAMBA_BINARY('test_messaging_dgm_expire',
+                 source='tests/test_messaging_dgm_expire.c',
+                 deps='''
+                      cmocka
+                      talloc
+                      tevent
+                      samba-debug
+                      PTHREADPOOL
+                      msghdr
+                      genrand
+                      samba-util
+                      ''',
+                 local_include=False,
+                 for_selftest=True)
