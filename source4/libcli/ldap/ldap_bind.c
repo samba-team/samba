@@ -541,6 +541,7 @@ try_logon_again:
 	status = gensec_create_tstream(conn->sockets.raw,
 				       conn->gensec,
 				       conn->sockets.raw,
+				       TSTREAM_GENSEC_MAX_WRAPPED_READ_SIZE,
 				       &conn->sockets.sasl);
 	if (!NT_STATUS_IS_OK(status)) {
 		goto failed;

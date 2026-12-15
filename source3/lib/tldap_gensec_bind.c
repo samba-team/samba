@@ -304,8 +304,11 @@ TLDAPRC tldap_gensec_bind_recv(struct tevent_req *req)
 
 	plain = tldap_get_plain_tstream(state->ctx);
 
-	status = gensec_create_tstream(state->ctx, state->gensec,
-				       plain, &sec);
+	status = gensec_create_tstream(state->ctx,
+				       state->gensec,
+				       plain,
+				       TSTREAM_GENSEC_MAX_WRAPPED_READ_SIZE,
+				       &sec);
 	if (!NT_STATUS_IS_OK(status)) {
 		DBG_DEBUG("gensec_create_tstream failed: %s\n",
 			  nt_errstr(status));
