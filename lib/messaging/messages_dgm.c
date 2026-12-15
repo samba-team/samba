@@ -591,9 +591,15 @@ static struct tevent_req *messaging_dgm_out_queue_send(
 	}
 	iov_buf(iov, iovlen, state->buf, buflen);
 
-	state->fds = talloc_array(state, int, num_fds);
-	if (tevent_req_nomem(state->fds, req)) {
-		return tevent_req_post(req, ev);
+	if (num_fds > 0) {
+		/*
+		 * Without fds, state->fds stays NULL, which
+		 * talloc_array_length() reports as 0 fds.
+		 */
+		state->fds = talloc_array(state, int, num_fds);
+		if (tevent_req_nomem(state->fds, req)) {
+			return tevent_req_post(req, ev);
+		}
 	}
 
 	for (i=0; i<num_fds; i++) {
