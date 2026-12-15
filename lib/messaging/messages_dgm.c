@@ -72,7 +72,12 @@ struct messaging_dgm_out {
 	uint64_t cookie;
 
 	struct tevent_queue *queue;
-	struct tevent_timer *idle_timer;
+
+	/*
+	 * Set on every use, cleared by the idle sweep. An unused
+	 * destination with an empty queue is closed by the sweep.
+	 */
+	bool used;
 };
 
 struct messaging_dgm_in_msg {
@@ -109,6 +114,14 @@ struct messaging_dgm_context {
 
 	struct pthreadpool_tevent *pool;
 	struct messaging_dgm_out *outsocks;
+
+	/*
+	 * One timer closing idle outsocks once a second, instead of
+	 * one re-armed per destination and per message: Re-arming a
+	 * short timer means walking tevent's sorted timer list past
+	 * all longer timers.
+	 */
+	struct tevent_timer *idle_timer;
 };
 
 /* Set socket close on exec. */
@@ -143,9 +156,39 @@ static void close_fd_array(int *fds, size_t num_fds)
 	}
 }
 
+static void messaging_dgm_out_idle_handler(struct tevent_context *ev,
+					   struct tevent_timer *te,
+					   struct timeval current_time,
+					   void *private_data);
+
 /*
- * The idle handler can free the struct messaging_dgm_out *,
- * if it's unused (qlen of zero) which closes the socket.
+ * Make sure the idle sweep runs within a second while we have
+ * outsocks.
+ */
+
+static void messaging_dgm_arm_idle_timer(struct messaging_dgm_context *ctx)
+{
+	if (ctx->idle_timer != NULL) {
+		return;
+	}
+	if (ctx->outsocks == NULL) {
+		return;
+	}
+	ctx->idle_timer = tevent_add_timer(ctx->ev,
+					   ctx,
+					   tevent_timeval_current_ofs(1, 0),
+					   messaging_dgm_out_idle_handler,
+					   ctx);
+	/*
+	 * No NULL check, we'll come back here with the next
+	 * message sent.
+	 */
+}
+
+/*
+ * Free all outsocks not used since the last sweep with an empty
+ * queue, closing their sockets. An idle destination is closed after
+ * one to two seconds.
  */
 
 static void messaging_dgm_out_idle_handler(struct tevent_context *ev,
@@ -153,53 +196,35 @@ static void messaging_dgm_out_idle_handler(struct tevent_context *ev,
 					   struct timeval current_time,
 					   void *private_data)
 {
-	struct messaging_dgm_out *out = talloc_get_type_abort(
-		private_data, struct messaging_dgm_out);
-	size_t qlen;
+	struct messaging_dgm_context *ctx = talloc_get_type_abort(
+		private_data, struct messaging_dgm_context);
+	struct messaging_dgm_out *out = NULL;
+	struct messaging_dgm_out *next = NULL;
 
-	out->idle_timer = NULL;
+	ctx->idle_timer = NULL;
 
-	qlen = tevent_queue_length(out->queue);
-	if (qlen == 0) {
+	for (out = ctx->outsocks; out != NULL; out = next) {
+		size_t qlen;
+
+		next = out->next;
+
+		if (out->used) {
+			out->used = false;
+			continue;
+		}
+
+		qlen = tevent_queue_length(out->queue);
+		if (qlen != 0) {
+			continue;
+		}
+
 		TALLOC_FREE(out);
 	}
-}
 
-/*
- * Setup the idle handler to fire after 1 second if the
- * queue is zero.
- */
-
-static void messaging_dgm_out_rearm_idle_timer(struct messaging_dgm_out *out)
-{
-	size_t qlen;
-
-	qlen = tevent_queue_length(out->queue);
-	if (qlen != 0) {
-		TALLOC_FREE(out->idle_timer);
-		return;
-	}
-
-	if (out->idle_timer != NULL) {
-		tevent_update_timer(out->idle_timer,
-				    tevent_timeval_current_ofs(1, 0));
-		return;
-	}
-
-	out->idle_timer = tevent_add_timer(
-		out->ctx->ev, out, tevent_timeval_current_ofs(1, 0),
-		messaging_dgm_out_idle_handler, out);
-	/*
-	 * No NULL check, we'll come back here. Worst case we're
-	 * leaking a bit.
-	 */
+	messaging_dgm_arm_idle_timer(ctx);
 }
 
 static int messaging_dgm_out_destructor(struct messaging_dgm_out *dst);
-static void messaging_dgm_out_idle_handler(struct tevent_context *ev,
-					   struct tevent_timer *te,
-					   struct timeval current_time,
-					   void *private_data);
 
 /*
  * Connect to an existing rendezvous point for another
@@ -300,8 +325,8 @@ static int messaging_dgm_out_destructor(struct messaging_dgm_out *out)
 
 /*
  * Find the struct messaging_dgm_out * to talk to pid.
- * If we don't have one, create it. Set the timer to
- * delete after 1 sec.
+ * If we don't have one, create it. Mark it used for the
+ * idle sweep.
  */
 
 static int messaging_dgm_out_get(struct messaging_dgm_context *ctx, pid_t pid,
@@ -330,7 +355,8 @@ static int messaging_dgm_out_get(struct messaging_dgm_context *ctx, pid_t pid,
 	if (out == NULL) {
 		return EINVAL;
 	}
-	messaging_dgm_out_rearm_idle_timer(out);
+	out->used = true;
+	messaging_dgm_arm_idle_timer(ctx);
 
 	*pout = out;
 	return 0;
@@ -687,8 +713,8 @@ static int messaging_dgm_out_send_fragment(
 }
 
 /*
- * Pickup the result of the fragment send. Reset idle timer
- * if queue empty.
+ * Pickup the result of the fragment send. Keep the destination
+ * open for another idle period.
  */
 
 static void messaging_dgm_out_sent_fragment(struct tevent_req *req)
@@ -705,7 +731,7 @@ static void messaging_dgm_out_sent_fragment(struct tevent_req *req)
 			    strerror(ret));
 	}
 
-	messaging_dgm_out_rearm_idle_timer(out);
+	out->used = true;
 }
 
 
