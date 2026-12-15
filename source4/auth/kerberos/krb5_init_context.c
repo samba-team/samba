@@ -339,7 +339,7 @@ static krb5_error_code smb_krb5_send_and_recv_func_int(struct smb_krb5_context *
 			packet_set_private(smb_krb5->packet, smb_krb5);
 			packet_set_socket(smb_krb5->packet, smb_krb5->sock);
 			packet_set_callback(smb_krb5->packet, smb_krb5_full_packet);
-			packet_set_full_request(smb_krb5->packet, packet_full_request_u32);
+			packet_set_full_request(smb_krb5->packet, packet_full_request_u32_4mb);
 			packet_set_error_handler(smb_krb5->packet, smb_krb5_error_handler);
 			packet_set_event_context(smb_krb5->packet, ev);
 			packet_set_fde(smb_krb5->packet, smb_krb5->fde);
