@@ -38,9 +38,11 @@
 
 /*
  * Drop queued message fragments that could not be handed to the
- * sending thread within this time.
+ * sending thread within this time. Tests define a shorter one.
  */
-#define MESSAGING_DGM_QUEUE_TIMEOUT_SECS 60
+#ifndef MESSAGING_DGM_QUEUE_TIMEOUT_MSECS
+#define MESSAGING_DGM_QUEUE_TIMEOUT_MSECS 60000
+#endif
 
 struct sun_path_buf {
 	/*
@@ -629,8 +631,12 @@ static struct tevent_req *messaging_dgm_out_queue_send(
 	}
 
 	state->out = out;
+	/*
+	 * No overflow: The timeout is a small constant
+	 */
 	state->endtime = tevent_timeval_current_ofs(
-		MESSAGING_DGM_QUEUE_TIMEOUT_SECS, 0);
+		MESSAGING_DGM_QUEUE_TIMEOUT_MSECS / 1000,
+		(MESSAGING_DGM_QUEUE_TIMEOUT_MSECS % 1000) * 1000);
 	DLIST_ADD_END(out->waiting, state);
 
 	return req;
@@ -774,7 +780,7 @@ static void messaging_dgm_out_sent_fragment(struct tevent_req *req);
  * directly. If not, queues the fragment (which makes
  * a copy of it). The fragment is dropped if it is not
  * handed to the sending thread within
- * MESSAGING_DGM_QUEUE_TIMEOUT_SECS.
+ * MESSAGING_DGM_QUEUE_TIMEOUT_MSECS.
  */
 
 static int messaging_dgm_out_send_fragment(
