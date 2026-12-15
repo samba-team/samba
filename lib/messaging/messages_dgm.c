@@ -36,6 +36,12 @@
 
 #define MESSAGING_DGM_FRAGMENT_LENGTH 1024
 
+/*
+ * Drop queued message fragments that could not be handed to the
+ * sending thread within this time.
+ */
+#define MESSAGING_DGM_QUEUE_TIMEOUT_SECS 60
+
 struct sun_path_buf {
 	/*
 	 * This will carry enough for a socket path
@@ -62,6 +68,8 @@ struct messaging_dgm_fde_ev {
 	struct tevent_fd *fde;
 };
 
+struct messaging_dgm_out_queue_state;
+
 struct messaging_dgm_out {
 	struct messaging_dgm_out *prev, *next;
 	struct messaging_dgm_context *ctx;
@@ -78,6 +86,16 @@ struct messaging_dgm_out {
 	 * destination with an empty queue is closed by the sweep.
 	 */
 	bool used;
+
+	/*
+	 * Queued fragments not yet handed to the sending thread, in
+	 * queue order. All have the same timeout, so their endtimes
+	 * are ordered as well: One timer for the oldest replaces a
+	 * timer per fragment, which would make every insertion of a
+	 * shorter timer walk past all of them.
+	 */
+	struct messaging_dgm_out_queue_state *waiting;
+	struct tevent_timer *expire_timer;
 };
 
 struct messaging_dgm_in_msg {
@@ -410,8 +428,15 @@ static ssize_t messaging_dgm_sendmsg(int sock,
 }
 
 struct messaging_dgm_out_queue_state {
+	struct messaging_dgm_out_queue_state *prev, *next;
 	struct tevent_context *ev;
 	struct pthreadpool_tevent *pool;
+
+	/*
+	 * Set while we're in out->waiting.
+	 */
+	struct messaging_dgm_out *out;
+	struct timeval endtime;
 
 	struct tevent_req *req;
 	struct tevent_req *subreq;
@@ -431,6 +456,88 @@ static void messaging_dgm_out_queue_trigger(struct tevent_req *req,
 					   void *private_data);
 static void messaging_dgm_out_threaded_job(void *private_data);
 static void messaging_dgm_out_queue_done(struct tevent_req *subreq);
+
+static void messaging_dgm_out_expire_handler(struct tevent_context *ev,
+					     struct tevent_timer *te,
+					     struct timeval current_time,
+					     void *private_data);
+
+/*
+ * Make sure a timer runs for the oldest waiting fragment.
+ */
+
+static bool messaging_dgm_out_arm_expire_timer(struct messaging_dgm_out *out)
+{
+	if (out->expire_timer != NULL) {
+		/*
+		 * This might be for an earlier fragment that has
+		 * already left out->waiting. Then the handler fires
+		 * early and re-arms for the current head.
+		 */
+		return true;
+	}
+	if (out->waiting == NULL) {
+		return true;
+	}
+	out->expire_timer = tevent_add_timer(out->ctx->ev,
+					     out,
+					     out->waiting->endtime,
+					     messaging_dgm_out_expire_handler,
+					     out);
+	if (out->expire_timer == NULL) {
+		return false;
+	}
+	return true;
+}
+
+static void messaging_dgm_out_unwait(
+	struct messaging_dgm_out_queue_state *state)
+{
+	if (state->out == NULL) {
+		return;
+	}
+	DLIST_REMOVE(state->out->waiting, state);
+	state->out = NULL;
+}
+
+/*
+ * Fail all waiting fragments that have passed their endtime.
+ */
+
+static void messaging_dgm_out_expire_handler(struct tevent_context *ev,
+					     struct tevent_timer *te,
+					     struct timeval current_time,
+					     void *private_data)
+{
+	struct messaging_dgm_out *out = talloc_get_type_abort(
+		private_data, struct messaging_dgm_out);
+
+	out->expire_timer = NULL;
+
+	while (out->waiting != NULL) {
+		struct messaging_dgm_out_queue_state *state = out->waiting;
+		int cmp;
+
+		cmp = tevent_timeval_compare(&state->endtime, &current_time);
+		if (cmp > 0) {
+			break;
+		}
+
+		messaging_dgm_out_unwait(state);
+
+		/*
+		 * messaging_dgm_out_sent_fragment() frees req and
+		 * state
+		 */
+		tevent_req_error(state->req, ETIMEDOUT);
+	}
+
+	/*
+	 * No error handling: If this fails, the next fragment queued
+	 * re-arms.
+	 */
+	(void)messaging_dgm_out_arm_expire_timer(out);
+}
 
 /*
  * Push a message fragment onto a queue to be sent by a
@@ -514,6 +621,12 @@ static struct tevent_req *messaging_dgm_out_queue_send(
 	if (tevent_req_nomem(e, req)) {
 		return tevent_req_post(req, ev);
 	}
+
+	state->out = out;
+	state->endtime = tevent_timeval_current_ofs(
+		MESSAGING_DGM_QUEUE_TIMEOUT_SECS, 0);
+	DLIST_ADD_END(out->waiting, state);
+
 	return req;
 }
 
@@ -522,6 +635,8 @@ static int messaging_dgm_out_queue_state_destructor(
 {
 	int *fds;
 	size_t num_fds;
+
+	messaging_dgm_out_unwait(state);
 
 	if (state->subreq != NULL) {
 		/*
@@ -552,7 +667,7 @@ static void messaging_dgm_out_queue_trigger(struct tevent_req *req,
 	struct messaging_dgm_out_queue_state *state = tevent_req_data(
 		req, struct messaging_dgm_out_queue_state);
 
-	tevent_req_reset_endtime(req);
+	messaging_dgm_out_unwait(state);
 
 	state->subreq = pthreadpool_tevent_job_send(
 		state, state->ev, state->pool,
@@ -651,7 +766,9 @@ static void messaging_dgm_out_sent_fragment(struct tevent_req *req);
  * connected struct messaging_dgm_out * destination.
  * If no current queue tries to send nonblocking
  * directly. If not, queues the fragment (which makes
- * a copy of it) and adds a 60-second timeout on the send.
+ * a copy of it). The fragment is dropped if it is not
+ * handed to the sending thread within
+ * MESSAGING_DGM_QUEUE_TIMEOUT_SECS.
  */
 
 static int messaging_dgm_out_send_fragment(
@@ -702,8 +819,7 @@ static int messaging_dgm_out_send_fragment(
 	}
 	tevent_req_set_callback(req, messaging_dgm_out_sent_fragment, out);
 
-	ok = tevent_req_set_endtime(req, ev,
-				    tevent_timeval_current_ofs(60, 0));
+	ok = messaging_dgm_out_arm_expire_timer(out);
 	if (!ok) {
 		TALLOC_FREE(req);
 		return ENOMEM;
