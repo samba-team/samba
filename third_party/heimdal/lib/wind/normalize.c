@@ -257,6 +257,8 @@ combine(const uint32_t *in, size_t in_len,
 
     for (i = 0; i < in_len;) {
 	while (i < in_len && _wind_combining_class(in[i]) != 0) {
+	    if (o >= *out_len)
+		return WIND_ERR_OVERRUN;
 	    out[o++] = in[i++];
 	}
 	if (i < in_len) {
@@ -306,9 +308,13 @@ _wind_stringprep_normalize(const uint32_t *in, size_t in_len,
 	return 0;
     }
 
+    if (in_len > SIZE_MAX / 4)
+	return ENOMEM;
     tmp_len = in_len * 4;
     if (tmp_len < MAX_LENGTH_CANON)
 	tmp_len = MAX_LENGTH_CANON;
+    if (tmp_len > SIZE_MAX / sizeof(uint32_t))
+	return ENOMEM;
     tmp = malloc(tmp_len * sizeof(uint32_t));
     if (tmp == NULL)
 	return ENOMEM;

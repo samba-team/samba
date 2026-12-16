@@ -86,6 +86,22 @@ check_linear(krb5_context context,
     free(inrealms);
 }
 
+static void
+check_invalid_path(krb5_context context)
+{
+    krb5_data tr;
+    char **realms;
+    unsigned int num_realms;
+    krb5_error_code ret;
+
+    tr.data = rk_UNCONST("ABCD,,AB");
+    tr.length = strlen(tr.data);
+    ret = krb5_domain_x500_decode(context, tr, &realms, &num_realms,
+				   "FOREIGN", "LOCAL");
+    if (ret != KRB5KDC_ERR_POLICY)
+	errx(1, "invalid transited path returned %d", ret);
+}
+
 
 int
 main(int argc, char **argv)
@@ -105,6 +121,7 @@ main(int argc, char **argv)
     check_linear(context, "KTH1.SE", "KTH3.SE", "KTH2.SE", NULL);
     check_linear(context, "KTH1.SE", "KTH4.SE", "KTH3.SE", "KTH2.SE", NULL);
     check_linear(context, "KTH1.SE", "KTH5.SE", "KTH4.SE", "KTH3.SE", "KTH2.SE", NULL);
+    check_invalid_path(context);
 
     return 0;
 }
