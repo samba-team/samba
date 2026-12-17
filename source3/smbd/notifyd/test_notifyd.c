@@ -26,6 +26,7 @@
 #include "lib/param/loadparm.h"
 #include "source3/param/loadparm.h"
 #include "source4/torture/smbtorture.h"
+#include "lib/util/sys_rw.h"
 
 struct fcn_test_state {
 	struct tevent_req *fcn_req;
@@ -232,7 +233,7 @@ static bool test_notifyd_trigger1(struct torture_context *tctx)
 }
 
 struct notifyd_have_state {
-	struct server_id self;
+	struct server_id id;
 	bool found;
 };
 
@@ -243,22 +244,38 @@ static bool notifyd_have_fn(
 	void *private_data)
 {
 	struct notifyd_have_state *state = private_data;
-	state->found |= server_id_equal(&server, &state->self);
+	state->found |= server_id_equal(&server, &state->id);
 	return true;
 }
 
-static bool notifyd_have_self(struct messaging_context *msg_ctx)
+static NTSTATUS notifyd_have_id(struct messaging_context *msg_ctx,
+				struct server_id id,
+				bool *found)
 {
 	struct notifyd_have_state state = {
-		.self = messaging_server_id(msg_ctx),
+		.id = id,
 	};
 	NTSTATUS status;
 
 	status = notify_walk(msg_ctx, notifyd_have_fn, &state);
 	if (!NT_STATUS_IS_OK(status)) {
+		return status;
+	}
+	*found = state.found;
+	return NT_STATUS_OK;
+}
+
+static bool notifyd_have_self(struct messaging_context *msg_ctx)
+{
+	struct server_id self = messaging_server_id(msg_ctx);
+	NTSTATUS status;
+	bool found;
+
+	status = notifyd_have_id(msg_ctx, self, &found);
+	if (!NT_STATUS_IS_OK(status)) {
 		return false;
 	}
-	return state.found;
+	return found;
 }
 
 static bool test_notifyd_dbtest1(struct torture_context *tctx)
@@ -311,6 +328,232 @@ static bool test_notifyd_dbtest1(struct torture_context *tctx)
 	return true;
 }
 
+/*
+ * Fork a child that registers a notify instance for "path" with
+ * notifyd and exits without removing it again, like an smbd that
+ * crashed or lost its removal messages. Returns the child's
+ * server_id.
+ */
+
+static bool notifyd_dead_client(struct messaging_context *parent_msg_ctx,
+				struct server_id notifyd,
+				const char *path,
+				struct server_id *pclient)
+{
+	uint8_t buf[SERVER_ID_BUF_LENGTH];
+	int fds[2] = {-1, -1};
+	ssize_t nread;
+	pid_t child;
+	pid_t pid;
+	int status;
+	int ret;
+
+	ret = pipe(fds);
+	if (ret == -1) {
+		return false;
+	}
+
+	child = fork();
+	if (child == -1) {
+		close(fds[0]);
+		close(fds[1]);
+		return false;
+	}
+
+	if (child == 0) {
+		struct tevent_context *ev = NULL;
+		struct messaging_context *msg_ctx = NULL;
+		struct tevent_req *req = NULL;
+		struct server_id self;
+		ssize_t nwritten;
+		NTSTATUS nt_status;
+		bool found;
+
+		close(fds[0]);
+
+		ev = samba_tevent_context_init(NULL);
+		if (ev == NULL) {
+			_exit(1);
+		}
+		msg_ctx = messaging_init(ev, ev);
+		if (msg_ctx == NULL) {
+			_exit(1);
+		}
+		self = messaging_server_id(msg_ctx);
+
+		req = fcn_wait_send(ev,
+				    ev,
+				    msg_ctx,
+				    notifyd,
+				    path,
+				    UINT32_MAX,
+				    UINT32_MAX);
+		if (req == NULL) {
+			_exit(1);
+		}
+
+		/*
+		 * notify_walk() asks notifyd after our rec_change
+		 * message, so it sees the new instance
+		 */
+		nt_status = notifyd_have_id(msg_ctx, self, &found);
+		if (!NT_STATUS_IS_OK(nt_status) || !found) {
+			_exit(1);
+		}
+
+		server_id_put(buf, self);
+		nwritten = sys_write(fds[1], buf, sizeof(buf));
+		if (nwritten != sizeof(buf)) {
+			_exit(1);
+		}
+
+		/*
+		 * No cleanup: the instance stays with notifyd, the
+		 * socket file stays, both like after a crash
+		 */
+		_exit(0);
+	}
+
+	close(fds[1]);
+	nread = sys_read(fds[0], buf, sizeof(buf));
+	close(fds[0]);
+
+	do {
+		pid = waitpid(child, &status, 0);
+	} while ((pid == -1) && (errno == EINTR));
+
+	if (pid != child) {
+		return false;
+	}
+	if (!WIFEXITED(status) || (WEXITSTATUS(status) != 0) ||
+	    (nread != sizeof(buf)))
+	{
+		/*
+		 * Remove the child's socket and lock file
+		 */
+		messaging_cleanup(parent_msg_ctx, child);
+		return false;
+	}
+
+	server_id_get(pclient, buf);
+	return true;
+}
+
+/*
+ * notifyd drops instances asynchronously, give it a few seconds. A
+ * failed query says nothing about the instance, so return that
+ * separately from "gone".
+ */
+
+static NTSTATUS notifyd_wait_gone(struct messaging_context *msg_ctx,
+				  struct server_id id,
+				  bool *gone)
+{
+	int i;
+
+	*gone = false;
+
+	for (i = 0; i < 50; i++) {
+		NTSTATUS status;
+		bool found;
+
+		status = notifyd_have_id(msg_ctx, id, &found);
+		if (!NT_STATUS_IS_OK(status)) {
+			return status;
+		}
+		if (!found) {
+			*gone = true;
+			return NT_STATUS_OK;
+		}
+		smb_msleep(100);
+	}
+	return NT_STATUS_OK;
+}
+
+static NTSTATUS notifyd_send_trigger(struct messaging_context *msg_ctx,
+				     struct server_id notifyd,
+				     const char *path)
+{
+	struct notify_trigger_msg msg = {
+		.when = timespec_current(),
+		.action = UINT32_MAX,
+		.filter = UINT32_MAX,
+	};
+	struct iovec iov[2] = {
+		{
+			.iov_base = &msg,
+			.iov_len = offsetof(struct notify_trigger_msg, path),
+		},
+		{
+			.iov_base = discard_const_p(char, path),
+			.iov_len = strlen(path) + 1,
+		},
+	};
+	NTSTATUS status;
+
+	status = messaging_send_iov(msg_ctx,
+				    notifyd,
+				    MSG_SMB_NOTIFY_TRIGGER,
+				    iov,
+				    ARRAY_SIZE(iov),
+				    NULL,
+				    0);
+	return status;
+}
+
+static bool test_notifyd_dead_client1(struct torture_context *tctx)
+{
+	struct messaging_context *msg_ctx = NULL;
+	struct server_id_db *names = NULL;
+	struct server_id notifyd;
+	struct server_id client;
+	NTSTATUS status;
+	bool found = false;
+	bool gone = false;
+	bool ok;
+
+	/*
+	 * A client exits without removing its notify instance. A
+	 * trigger for its path makes notifyd try to send to it,
+	 * fail, and drop the dead client's instance.
+	 */
+
+	lp_load_global(tctx->lp_ctx->szConfigFile);
+
+	msg_ctx = messaging_init(tctx, tctx->ev);
+	torture_assert_not_null(tctx, msg_ctx, "messaging_init");
+
+	names = messaging_names_db(msg_ctx);
+	ok = server_id_db_lookup_one(names, "notify-daemon", &notifyd);
+	torture_assert(tctx, ok, "server_id_db_lookup_one");
+
+	ok = notifyd_dead_client(msg_ctx, notifyd, "/dead_client1", &client);
+	torture_assert(tctx, ok, "notifyd_dead_client");
+
+	status = notifyd_have_id(msg_ctx, client, &found);
+	torture_assert_ntstatus_ok_goto(
+		tctx, status, ok, done, "notifyd_have_id");
+	torture_assert_goto(
+		tctx, found, ok, done, "dead client's instance registered");
+
+	status = notifyd_send_trigger(msg_ctx, notifyd, "/dead_client1/foo");
+	torture_assert_ntstatus_ok_goto(
+		tctx, status, ok, done, "notifyd_send_trigger");
+
+	status = notifyd_wait_gone(msg_ctx, client, &gone);
+	torture_assert_ntstatus_ok_goto(
+		tctx, status, ok, done, "notifyd_wait_gone");
+	torture_assert_goto(
+		tctx, gone, ok, done, "dead client's instance removed");
+done:
+	/*
+	 * Remove the child's socket and lock file
+	 */
+	messaging_cleanup(msg_ctx, client.pid);
+	TALLOC_FREE(msg_ctx);
+	return ok;
+}
+
 NTSTATUS torture_notifyd_init(TALLOC_CTX *mem_ctx);
 NTSTATUS torture_notifyd_init(TALLOC_CTX *mem_ctx)
 {
@@ -331,6 +574,12 @@ NTSTATUS torture_notifyd_init(TALLOC_CTX *mem_ctx)
 
 	tcase = torture_suite_add_simple_test(
 		suite, "dbtest1", test_notifyd_dbtest1);
+	if (tcase == NULL) {
+		goto fail;
+	}
+
+	tcase = torture_suite_add_simple_test(
+		suite, "dead_client1", test_notifyd_dead_client1);
 	if (tcase == NULL) {
 		goto fail;
 	}
