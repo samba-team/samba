@@ -1899,19 +1899,13 @@ static PyObject *py_cli_sfileinfo(struct py_cli_state *self, PyObject *args)
 		.length = data_len
 	};
 
-	req = cli_smb2_set_info_fnum_send(frame,
-					  self->ev,
-					  self->cli,
-					  fnum,
-					  type,
-					  level,
-					  &blob,
-					  0);
+	req = cli_set_info_fnum_send(
+		frame, self->ev, self->cli, fnum, type, level, &blob, 0);
 	if (!py_tevent_req_wait_exc(self, req)) {
 		TALLOC_FREE(frame);
 		return NULL;
 	}
-	status = cli_smb2_set_info_fnum_recv(req);
+	status = cli_set_info_fnum_recv(req);
 	TALLOC_FREE(req);
 
 	if (!NT_STATUS_IS_OK(status)) {
