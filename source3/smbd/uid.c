@@ -62,24 +62,43 @@ bool change_to_guest(void)
 }
 
 /****************************************************************************
- talloc free the conn->session_info if not used in the vuid cache.
+ talloc free the conn->session_info, conn->veto_list and conn->hide_list
+ if not used in the vuid cache.
 ****************************************************************************/
 
 static void free_conn_state_if_unused(connection_struct *conn)
 {
+	bool session_info_used = false;
+	bool veto_list_used = false;
+	bool hide_list_used = false;
 	unsigned int i;
 
 	for (i = 0; i < VUID_CACHE_SIZE; i++) {
-		struct vuid_cache_entry *ent;
-		ent = &conn->vuid_cache->array[i];
-		if (ent->vuid != UID_FIELD_INVALID &&
-				conn->session_info == ent->session_info) {
-			break;
+		struct vuid_cache_entry *ent = &conn->vuid_cache->array[i];
+
+		if (ent->vuid == UID_FIELD_INVALID) {
+			continue;
+		}
+		if (conn->session_info == ent->session_info) {
+			session_info_used = true;
+		}
+		if (conn->veto_list == ent->veto_list) {
+			veto_list_used = true;
+		}
+		if (conn->hide_list == ent->hide_list) {
+			hide_list_used = true;
 		}
 	}
-	if (i == VUID_CACHE_SIZE) {
-		/* Not used, safe to free. */
+
+	/* Not used, safe to free. */
+	if (!session_info_used) {
 		TALLOC_FREE(conn->session_info);
+	}
+	if (!veto_list_used) {
+		TALLOC_FREE(conn->veto_list);
+	}
+	if (!hide_list_used) {
+		TALLOC_FREE(conn->hide_list);
 	}
 }
 
@@ -318,9 +337,7 @@ static bool check_user_ok(connection_struct *conn,
 	conn->vuid_cache->next_entry =
 		(conn->vuid_cache->next_entry + 1) % VUID_CACHE_SIZE;
 
-	TALLOC_FREE(ent->session_info);
-	TALLOC_FREE(ent->veto_list);
-	TALLOC_FREE(ent->hide_list);
+	conn_vuid_cache_entry_release(conn, ent);
 
 	/*
 	 * If force_user was set, all session_info's are based on the same
@@ -437,6 +454,8 @@ static bool check_user_ok(connection_struct *conn,
 		ent->read_only = false;
 		ent->share_access = 0;
 		ent->session_info = NULL;
+		ent->veto_list = NULL;
+		ent->hide_list = NULL;
 	}
 
 	conn->read_only = readonly_share;

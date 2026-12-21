@@ -160,7 +160,18 @@ static void conn_clear_vuid_cache(connection_struct *conn, uint64_t vuid)
 	}
 
 	ent->vuid = UID_FIELD_INVALID;
+	conn_vuid_cache_entry_release(conn, ent);
+	ent->read_only = False;
+	ent->share_access = 0;
+}
 
+/****************************************************************************
+ Drop a vuid cache entry's session_info, veto_list and hide_list.
+****************************************************************************/
+
+void conn_vuid_cache_entry_release(connection_struct *conn,
+				   struct vuid_cache_entry *ent)
+{
 	/*
 	 * We need to keep conn->session_info around
 	 * if it's equal to ent->session_info as a SMBulogoff
@@ -183,10 +194,22 @@ static void conn_clear_vuid_cache(connection_struct *conn, uint64_t vuid)
 		TALLOC_FREE(ent->session_info);
 	}
 	ent->session_info = NULL;
-	ent->read_only = False;
-	ent->share_access = 0;
-	TALLOC_FREE(ent->veto_list);
-	TALLOC_FREE(ent->hide_list);
+
+	/*
+	 * Same for the veto and hide lists: Teardown after a logoff
+	 * or a reauth walks paths without check_user_ok(), for
+	 * example the delete on close at SMB2 logoff. conn keeps
+	 * them, free_conn_state_if_unused() frees them.
+	 */
+	if (ent->veto_list != conn->veto_list) {
+		TALLOC_FREE(ent->veto_list);
+	}
+	ent->veto_list = NULL;
+
+	if (ent->hide_list != conn->hide_list) {
+		TALLOC_FREE(ent->hide_list);
+	}
+	ent->hide_list = NULL;
 }
 
 /****************************************************************************
