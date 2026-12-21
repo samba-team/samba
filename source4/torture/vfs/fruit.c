@@ -5935,6 +5935,79 @@ done:
 	return ret;
 }
 
+/*
+ * Give the ownership of a file away to another user with SECINFO_OWNER and an
+ * SD without a DACL. Without privileges this must fail.
+ */
+static bool test_give_owner_no_dacl(struct torture_context *tctx,
+				    struct smb2_tree *tree)
+{
+	TALLOC_CTX *mem_ctx = talloc_new(tctx);
+	const char *fname = BASEDIR "\\owner_no_dacl.txt";
+	struct smb2_handle h = {};
+	union smb_setfileinfo set = {};
+	struct security_descriptor *owner_sd = NULL;
+	const char *user2sid = torture_setting_string(tctx, "user2sid", NULL);
+	NTSTATUS status;
+	bool ret = true;
+
+	if (user2sid == NULL) {
+		torture_skip(tctx, "Test needs torture:user2sid\n");
+	}
+
+	ret = enable_aapl(tctx, tree);
+	torture_assert(tctx, ret == true, "enable_aapl failed");
+
+	smb2_deltree(tree, BASEDIR);
+
+	status = torture_smb2_testdir(tree, BASEDIR, &h);
+	torture_assert_ntstatus_ok_goto(
+		tctx, status, ret, done, "torture_smb2_testdir failed\n");
+	smb2_util_close(tree, h);
+
+	status = torture_smb2_testfile_access(tree,
+					      fname,
+					      &h,
+					      SEC_RIGHTS_FILE_ALL);
+	torture_assert_ntstatus_ok_goto(
+		tctx,
+		status,
+		ret,
+		done,
+		"torture_smb2_testfile_access failed\n");
+
+	owner_sd = security_descriptor_initialise(mem_ctx);
+	torture_assert_not_null_goto(
+		tctx,
+		owner_sd,
+		ret,
+		done,
+		"security_descriptor_initialise failed\n");
+	owner_sd->owner_sid = dom_sid_parse_talloc(owner_sd, user2sid);
+	torture_assert_not_null_goto(
+		tctx, owner_sd->owner_sid, ret, done, "Invalid user2sid\n");
+
+	set.set_secdesc.level = RAW_SFILEINFO_SEC_DESC;
+	set.set_secdesc.in.file.handle = h;
+	set.set_secdesc.in.secinfo_flags = SECINFO_OWNER;
+	set.set_secdesc.in.sd = owner_sd;
+	status = smb2_setinfo_file(tree, &set);
+	torture_assert_ntstatus_equal_goto(tctx,
+					   status,
+					   NT_STATUS_INVALID_OWNER,
+					   ret,
+					   done,
+					   "Setting the owner did not fail\n");
+
+done:
+	if (!smb2_util_handle_empty(h)) {
+		smb2_util_close(tree, h);
+	}
+	smb2_deltree(tree, BASEDIR);
+	TALLOC_FREE(mem_ctx);
+	return ret;
+}
+
 static bool test_setinfo_stream_eof(struct torture_context *tctx,
 				    struct smb2_tree *tree)
 {
@@ -8055,6 +8128,7 @@ struct torture_suite *torture_vfs_fruit(TALLOC_CTX *ctx)
 	torture_suite_add_1smb2_test(suite, "copy-chunk streams", test_copy_chunk_streams);
 	torture_suite_add_1smb2_test(suite, "OS X AppleDouble file conversion", test_adouble_conversion);
 	torture_suite_add_1smb2_test(suite, "NFS ACE entries", test_nfs_aces);
+	torture_suite_add_1smb2_test(suite, "give away ownership without DACL", test_give_owner_no_dacl);
 	torture_suite_add_1smb2_test(suite, "OS X AppleDouble file conversion without embedded xattr", test_adouble_conversion_wo_xattr);
 	torture_suite_add_1smb2_test(suite, "empty_stream", test_empty_stream);
 	torture_suite_add_1smb2_test(suite, "writing_afpinfo", test_writing_afpinfo);
