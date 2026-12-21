@@ -179,11 +179,10 @@ static void conn_clear_vuid_cache(connection_struct *conn, uint64_t vuid)
 	 * conn pointer as a talloc context we're not
 	 * leaking memory here. See bug #6315. JRA.
 	 */
-	if (conn->session_info == ent->session_info) {
-		ent->session_info = NULL;
-	} else {
+	if (ent->session_info != conn->session_info) {
 		TALLOC_FREE(ent->session_info);
 	}
+	ent->session_info = NULL;
 	ent->read_only = False;
 	ent->share_access = 0;
 	TALLOC_FREE(ent->veto_list);
