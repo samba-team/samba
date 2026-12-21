@@ -2395,6 +2395,82 @@ done:
 }
 
 /*
+ * A reauth clears smbd's vuid cache, which owns the veto list the
+ * tcon uses. Logoff closes a delete-on-close file without any
+ * request on the tcon in between, the unlink looks up the parent
+ * directory with the veto list. Run this against a share with
+ * "veto files".
+ */
+static bool test_session_reauth_logoff_veto(struct torture_context *tctx,
+					    struct smb2_tree *tree)
+{
+	const char *dname = "session_reauth_logoff_veto";
+	const char *subdname = "session_reauth_logoff_veto\\sub";
+	const char *fname = "session_reauth_logoff_veto\\sub\\file";
+	struct smb2_tree *tree2 = NULL;
+	struct smb2_create io = {};
+	NTSTATUS status;
+	bool ok;
+	bool ret = true;
+
+	smb2_deltree(tree, dname);
+
+	status = smb2_util_mkdir(tree, dname);
+	torture_assert_ntstatus_ok_goto(
+		tctx, status, ret, done, "smb2_util_mkdir failed");
+	status = smb2_util_mkdir(tree, subdname);
+	torture_assert_ntstatus_ok_goto(
+		tctx, status, ret, done, "smb2_util_mkdir failed");
+
+	io = (struct smb2_create){
+		.in.desired_access = SEC_RIGHTS_FILE_ALL,
+		.in.file_attributes = FILE_ATTRIBUTE_NORMAL,
+		.in.share_access = NTCREATEX_SHARE_ACCESS_MASK,
+		.in.create_disposition = NTCREATEX_DISP_CREATE,
+		.in.create_options = NTCREATEX_OPTIONS_DELETE_ON_CLOSE,
+		.in.fname = fname,
+	};
+	status = smb2_create(tree, tctx, &io);
+	torture_assert_ntstatus_ok_goto(
+		tctx, status, ret, done, "smb2_create failed");
+
+	status = smb2_session_setup_spnego(tree->session,
+					   samba_cmdline_get_creds(),
+					   0 /* previous_session_id */);
+	torture_assert_ntstatus_ok_goto(
+		tctx, status, ret, done, "smb2_session_setup_spnego failed");
+
+	status = smb2_logoff(tree->session);
+	torture_assert_ntstatus_ok_goto(
+		tctx, status, ret, done, "smb2_logoff failed");
+
+	ok = torture_smb2_connection(tctx, &tree2);
+	torture_assert_goto(
+		tctx, ok, ret, done, "torture_smb2_connection failed");
+
+	io = (struct smb2_create){
+		.in.desired_access = SEC_FILE_READ_ATTRIBUTE,
+		.in.share_access = NTCREATEX_SHARE_ACCESS_MASK,
+		.in.create_disposition = NTCREATEX_DISP_OPEN,
+		.in.fname = fname,
+	};
+	status = smb2_create(tree2, tctx, &io);
+	torture_assert_ntstatus_equal_goto(tctx,
+					   status,
+					   NT_STATUS_OBJECT_NAME_NOT_FOUND,
+					   ret,
+					   done,
+					   "delete on close at logoff failed");
+
+done:
+	if (tree2 != NULL) {
+		smb2_deltree(tree2, dname);
+		TALLOC_FREE(tree2);
+	}
+	return ret;
+}
+
+/*
  * A session without any channel waits in
  * smb2srv_session_shutdown_send() until its
  * pending requests are finished. A bind during
@@ -5080,6 +5156,9 @@ struct torture_suite *torture_smb2_session_init(TALLOC_CTX *ctx)
 	torture_suite_add_1smb2_test(suite, "reauth5", test_session_reauth5);
 	torture_suite_add_1smb2_test(suite, "reauth6", test_session_reauth6);
 	torture_suite_add_1smb2_test(suite, "reauth7", test_session_reauth7);
+	torture_suite_add_1smb2_test(suite,
+				     "reauth_logoff_veto",
+				     test_session_reauth_logoff_veto);
 	torture_suite_add_simple_test(suite, "expire1n", test_session_expire1n);
 	torture_suite_add_simple_test(suite, "expire1s", test_session_expire1s);
 	torture_suite_add_simple_test(suite, "expire1e", test_session_expire1e);
