@@ -1,0 +1,5 @@
+^samba.tests.libsmb-basic.samba.tests.libsmb-basic.LibsmbTestCase.test_create_allocation_stream_strict\(
+^samba.tests.libsmb-basic.samba.tests.libsmb-basic.LibsmbTestCase.test_qfsinfo_stream\(
+^samba.tests.libsmb-basic.samba.tests.libsmb-basic.LibsmbTestCase.test_qfsinfo_fruit_streams\(
+^samba.tests.libsmb-basic.samba.tests.libsmb-basic.LibsmbTestCase.test_set_allocation_stream_strict\(
+^samba.tests.libsmb-basic.samba.tests.libsmb-basic.LibsmbTestCase.test_set_allocation_stream_strict_smb1\(

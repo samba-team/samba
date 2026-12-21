@@ -1,0 +1,10 @@
+# smbd reports the allocation size from st_blocks, raised to what was
+# requested at create time. An allocation size set via
+# FILE_ALLOCATION_INFORMATION is not remembered, so without real blocks
+# behind it (no strict allocate, or a streams_xattr stream) it's lost.
+^samba.tests.libsmb-basic.samba.tests.libsmb-basic.LibsmbTestCase.test_set_allocation_file_reported\(
+^samba.tests.libsmb-basic.samba.tests.libsmb-basic.LibsmbTestCase.test_set_allocation_stream_reported\(
+^samba.tests.libsmb-basic.samba.tests.libsmb-basic.LibsmbTestCase.test_set_allocation_stream_strict_reported\(
+^samba.tests.libsmb-basic.samba.tests.libsmb-basic.LibsmbTestCase.test_set_allocation_file_smb1_reported\(
+^samba.tests.libsmb-basic.samba.tests.libsmb-basic.LibsmbTestCase.test_set_allocation_stream_smb1_reported\(
+^samba.tests.libsmb-basic.samba.tests.libsmb-basic.LibsmbTestCase.test_set_allocation_stream_strict_smb1_reported\(

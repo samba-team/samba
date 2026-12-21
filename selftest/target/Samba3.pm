@@ -3789,6 +3789,11 @@ sub provision($$)
 	strict rename = no
 	vfs objects = streams_xattr xattr_tdb
 
+[streams_xattr_strict_allocate]
+	copy = tmp
+	strict allocate = yes
+	vfs objects = streams_xattr xattr_tdb
+
 [acl_streams_xattr]
 	copy = tmp
 	vfs objects = acl_xattr streams_xattr fake_acls xattr_tdb

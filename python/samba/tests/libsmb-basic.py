@@ -518,6 +518,199 @@ class LibsmbTestCase(samba.tests.libsmb.LibsmbTests):
         self.assertEqual(self.base_file_attributes(c, name),
                          libsmb.FILE_ATTRIBUTE_HIDDEN)
 
+    ALLOCATION_SIZE = 4096
+
+    def allocation_conn(self, share, name, smb1=False):
+        c = libsmb.Conn(self.server_ip,
+                        self.share_name(share),
+                        self.lp,
+                        self.creds,
+                        force_smb1=smb1)
+        base = name.split(":")[0]
+        self.clean_file(c, base)
+        self.addCleanup(self.clean_file, c, base)
+        return c
+
+    def assertAllocated(self, c, fh):
+        info = c.qfileinfo(fh, libsmb.FSCC_FILE_STANDARD_INFORMATION)
+        self.assertGreaterEqual(info['allocation_size'],
+                                self.ALLOCATION_SIZE)
+        self.assertEqual(info['end_of_file'], 0)
+
+    def create_with_allocation(self, share, name):
+        """Create a file or stream with an AllocationSize"""
+        c = self.allocation_conn(share, name)
+
+        # The AllocationSize create context is a single 8-byte
+        # size, not worth a pylibsmb wrapper
+        alsi = struct.pack("<Q", self.ALLOCATION_SIZE)
+
+        (fh, cr, _) = self.assertNoNTSTATUSError(
+            c.create_ex,
+            name,
+            DesiredAccess=(security.SEC_FILE_WRITE_DATA |
+                           security.SEC_FILE_READ_ATTRIBUTE),
+            CreateDisposition=libsmb.FILE_CREATE,
+            CreateContexts=[(libsmb.SMB2_CREATE_TAG_ALSI, alsi)])
+        self.addCleanup(c.close, fh)
+
+        self.assertGreaterEqual(cr['allocation_size'], self.ALLOCATION_SIZE)
+        self.assertEqual(cr['end_of_file'], 0)
+        self.assertAllocated(c, fh)
+
+    def set_allocation(self, share, name, smb1=False):
+        """Set FILE_ALLOCATION_INFORMATION on a file or stream
+
+        This must succeed and leave the end of file alone. Whether the
+        reported allocation size grows is up to the caller to check,
+        it can depend on the file system.
+        """
+        c = self.allocation_conn(share, name, smb1)
+
+        fh = c.create(name,
+                      DesiredAccess=(security.SEC_FILE_WRITE_DATA |
+                                     security.SEC_FILE_READ_ATTRIBUTE),
+                      CreateDisposition=libsmb.FILE_CREATE)
+        self.addCleanup(c.close, fh)
+
+        # FILE_ALLOCATION_INFORMATION is a single 8-byte size, not
+        # worth a pylibsmb wrapper
+        self.assertNoNTSTATUSError(
+            c.sfileinfo,
+            fh,
+            libsmb.SMB2_0_INFO_FILE,
+            libsmb.FSCC_FILE_ALLOCATION_INFORMATION,
+            struct.pack("<Q", self.ALLOCATION_SIZE))
+
+        info = c.qfileinfo(fh, libsmb.FSCC_FILE_STANDARD_INFORMATION)
+        self.assertEqual(info['end_of_file'], 0)
+        return (c, fh)
+
+    def test_create_allocation_file(self):
+        self.create_with_allocation("streams_xattr", "create_alloc_f.txt")
+
+    def test_create_allocation_stream(self):
+        self.create_with_allocation("streams_xattr", "create_alloc_s.txt:s")
+
+    def test_create_allocation_file_strict(self):
+        self.create_with_allocation("streams_xattr_strict_allocate",
+                                    "create_alloc_fs.txt")
+
+    def test_create_allocation_stream_strict(self):
+        self.create_with_allocation("streams_xattr_strict_allocate",
+                                    "create_alloc_ss.txt:s")
+
+    def test_set_allocation_file(self):
+        self.set_allocation("streams_xattr", "set_alloc_f.txt")
+
+    def test_set_allocation_stream(self):
+        self.set_allocation("streams_xattr", "set_alloc_s.txt:s")
+
+    def test_set_allocation_file_strict(self):
+        self.set_allocation("streams_xattr_strict_allocate",
+                            "set_alloc_fs.txt")
+
+    def test_set_allocation_stream_strict(self):
+        self.set_allocation("streams_xattr_strict_allocate",
+                            "set_alloc_ss.txt:s")
+
+    def test_set_allocation_file_smb1(self):
+        self.set_allocation("streams_xattr", "set_alloc_f1.txt", smb1=True)
+
+    def test_set_allocation_stream_smb1(self):
+        self.set_allocation("streams_xattr", "set_alloc_s1.txt:s", smb1=True)
+
+    def test_set_allocation_file_strict_smb1(self):
+        self.set_allocation("streams_xattr_strict_allocate",
+                            "set_alloc_fs1.txt",
+                            smb1=True)
+
+    def test_set_allocation_stream_strict_smb1(self):
+        self.set_allocation("streams_xattr_strict_allocate",
+                            "set_alloc_ss1.txt:s",
+                            smb1=True)
+
+    # The reported allocation size is tested separately from the success
+    # of the request, so that the knownfail for the former does not hide
+    # failures of the latter. There is no such test for a file with
+    # strict allocate: if the file system does not support fallocate()
+    # with KEEP_SIZE, smbd returns success without allocating anything.
+
+    def test_set_allocation_file_reported(self):
+        (c, fh) = self.set_allocation("streams_xattr", "set_alloc_rf.txt")
+        self.assertAllocated(c, fh)
+
+    def test_set_allocation_stream_reported(self):
+        (c, fh) = self.set_allocation("streams_xattr", "set_alloc_rs.txt:s")
+        self.assertAllocated(c, fh)
+
+    def test_set_allocation_stream_strict_reported(self):
+        (c, fh) = self.set_allocation("streams_xattr_strict_allocate",
+                                      "set_alloc_rss.txt:s")
+        self.assertAllocated(c, fh)
+
+    def test_set_allocation_file_smb1_reported(self):
+        (c, fh) = self.set_allocation("streams_xattr",
+                                      "set_alloc_rf1.txt",
+                                      smb1=True)
+        self.assertAllocated(c, fh)
+
+    def test_set_allocation_stream_smb1_reported(self):
+        (c, fh) = self.set_allocation("streams_xattr",
+                                      "set_alloc_rs1.txt:s",
+                                      smb1=True)
+        self.assertAllocated(c, fh)
+
+    def test_set_allocation_stream_strict_smb1_reported(self):
+        (c, fh) = self.set_allocation("streams_xattr_strict_allocate",
+                                      "set_alloc_rss1.txt:s",
+                                      smb1=True)
+        self.assertAllocated(c, fh)
+
+    def assertSameFsSize(self, c, fh, sh):
+        """A stream handle reports the file system of its base file"""
+        for level in [libsmb.FSCC_FS_SIZE_INFORMATION,
+                      libsmb.FSCC_FS_FULL_SIZE_INFORMATION]:
+            base = self.assertNoNTSTATUSError(c.qfsinfo, fh, level)
+            stream = self.assertNoNTSTATUSError(c.qfsinfo, sh, level)
+            for field in ['total_allocation_units',
+                          'sectors_per_allocation_unit',
+                          'bytes_per_sector']:
+                self.assertEqual(stream[field], base[field],
+                                 "level %d, %s" % (level, field))
+
+    def test_qfsinfo_stream(self):
+        """FileFsSizeInformation on a streams_xattr stream handle"""
+        name = "qfsinfo_stream.txt"
+        c = self.allocation_conn("streams_xattr", name)
+
+        sh = c.create(name + ":s",
+                      DesiredAccess=security.SEC_FILE_WRITE_DATA,
+                      CreateDisposition=libsmb.FILE_CREATE)
+        self.addCleanup(c.close, sh)
+        fh = c.create(name, DesiredAccess=security.SEC_FILE_READ_ATTRIBUTE)
+        self.addCleanup(c.close, fh)
+
+        self.assertSameFsSize(c, fh, sh)
+
+    def test_qfsinfo_fruit_streams(self):
+        """FileFsSizeInformation on vfs_fruit netatalk stream handles"""
+        name = "qfsinfo_fruit.txt"
+        c = self.allocation_conn("vfs_fruit", name)
+
+        fh = c.create(name,
+                      DesiredAccess=security.SEC_FILE_READ_ATTRIBUTE,
+                      CreateDisposition=libsmb.FILE_CREATE)
+        self.addCleanup(c.close, fh)
+        self.create_appledouble(c, name)
+
+        for stream in [libsmb.AFPINFO_STREAM_NAME,
+                       libsmb.AFPRESOURCE_STREAM_NAME]:
+            sh = c.create(name + stream,
+                          DesiredAccess=security.SEC_FILE_READ_DATA)
+            self.addCleanup(c.close, sh)
+            self.assertSameFsSize(c, fh, sh)
+
     def test_fruit_rename_long_to_short_name(self):
         """
         Test renaming a long src name to a short one where the
