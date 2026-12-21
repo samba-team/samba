@@ -238,6 +238,92 @@ NTSTATUS cli_setfileinfo_recv(struct tevent_req *req)
 	return tevent_req_simple_recv_ntstatus(req);
 }
 
+struct cli_set_info_fnum_state {
+	uint8_t dummy;
+};
+
+static void cli_set_info_fnum_done(struct tevent_req *subreq);
+static void cli_set_info_fnum_done2(struct tevent_req *subreq);
+
+/*
+ * Set info on an open file, SMB2 or SMB1. SMB1 only knows the file
+ * info classes, sent as passthrough levels.
+ */
+struct tevent_req *cli_set_info_fnum_send(TALLOC_CTX *mem_ctx,
+					  struct tevent_context *ev,
+					  struct cli_state *cli,
+					  uint16_t fnum,
+					  uint8_t in_info_type,
+					  uint8_t in_info_class,
+					  const DATA_BLOB *in_input_buffer,
+					  uint32_t in_additional_info)
+{
+	struct tevent_req *req = NULL, *subreq = NULL;
+	struct cli_set_info_fnum_state *state = NULL;
+	DATA_BLOB data = {};
+	uint16_t level;
+
+	req = tevent_req_create(mem_ctx,
+				&state,
+				struct cli_set_info_fnum_state);
+	if (req == NULL) {
+		return NULL;
+	}
+
+	if (smbXcli_conn_protocol(cli->conn) >= PROTOCOL_SMB2_02) {
+		subreq = cli_smb2_set_info_fnum_send(state,
+						     ev,
+						     cli,
+						     fnum,
+						     in_info_type,
+						     in_info_class,
+						     in_input_buffer,
+						     in_additional_info);
+		if (tevent_req_nomem(subreq, req)) {
+			return tevent_req_post(req, ev);
+		}
+		tevent_req_set_callback(subreq, cli_set_info_fnum_done2, req);
+		return req;
+	}
+
+	if ((in_info_type != SMB2_0_INFO_FILE) || (in_additional_info != 0)) {
+		tevent_req_nterror(req, NT_STATUS_NOT_SUPPORTED);
+		return tevent_req_post(req, ev);
+	}
+
+	/* in_info_class is a uint8_t, the sum fits into uint16_t */
+	level = in_info_class + NT_PASSTHROUGH_OFFSET;
+
+	if (in_input_buffer != NULL) {
+		data = *in_input_buffer;
+	}
+
+	subreq = cli_setfileinfo_send(
+		state, ev, cli, fnum, level, data.data, data.length);
+	if (tevent_req_nomem(subreq, req)) {
+		return tevent_req_post(req, ev);
+	}
+	tevent_req_set_callback(subreq, cli_set_info_fnum_done, req);
+	return req;
+}
+
+static void cli_set_info_fnum_done(struct tevent_req *subreq)
+{
+	NTSTATUS status = cli_setfileinfo_recv(subreq);
+	tevent_req_simple_finish_ntstatus(subreq, status);
+}
+
+static void cli_set_info_fnum_done2(struct tevent_req *subreq)
+{
+	NTSTATUS status = cli_smb2_set_info_fnum_recv(subreq);
+	tevent_req_simple_finish_ntstatus(subreq, status);
+}
+
+NTSTATUS cli_set_info_fnum_recv(struct tevent_req *req)
+{
+	return tevent_req_simple_recv_ntstatus(req);
+}
+
 /****************************************************************************
  Hard/Symlink a file (UNIX extensions).
  Creates new name (sym)linked to link_target.
