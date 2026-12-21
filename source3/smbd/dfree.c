@@ -220,7 +220,7 @@ uint64_t get_dfree_info(struct files_struct *fsp,
 			uint64_t *dsize)
 {
 	struct connection_struct *conn = fsp->conn;
-	struct smb_filename *fname = fsp->fsp_name;
+	struct smb_filename *fname = NULL;
 	int dfree_cache_time = lp_dfree_cache_time(SNUM(conn));
 	struct dfree_cached_info *dfc = NULL;
 	struct dfree_cached_info dfc_new = { 0 };
@@ -232,6 +232,14 @@ uint64_t get_dfree_info(struct files_struct *fsp,
 	size_t len;
 	DATA_BLOB key, value;
 	bool found;
+
+	/*
+	 * Stream fsps can have fake fds (vfs_streams_xattr), and
+	 * fstatvfs() on those reports a filesystem size of 0. The
+	 * free space is the one of the base file.
+	 */
+	fsp = metadata_fsp(fsp);
+	fname = fsp->fsp_name;
 
 	if (!dfree_cache_time) {
 		return sys_disk_free(fsp, bsize, dfree, dsize);
