@@ -626,7 +626,6 @@ struct cli_setfileinfo_ext_state {
 };
 
 static void cli_setfileinfo_ext_done(struct tevent_req *subreq);
-static void cli_setfileinfo_ext_done2(struct tevent_req *subreq);
 
 struct tevent_req *cli_setfileinfo_ext_send(
 	TALLOC_CTX *mem_ctx,
@@ -655,36 +654,19 @@ struct tevent_req *cli_setfileinfo_ext_send(
 		change_time,
 		attr);
 
-	if (smbXcli_conn_protocol(cli->conn) >= PROTOCOL_SMB2_02) {
-		state->in_data = (DATA_BLOB) {
-			.data = state->data, .length = sizeof(state->data),
-		};
+	state->in_data = (DATA_BLOB){
+		.data = state->data,
+		.length = sizeof(state->data),
+	};
 
-		subreq = cli_smb2_set_info_fnum_send(
-			state,
-			ev,
-			cli,
-			fnum,
-			SMB2_0_INFO_FILE,
-			FSCC_FILE_BASIC_INFORMATION,
-			&state->in_data,
-			0); /* in_additional_info */
-		if (tevent_req_nomem(subreq, req)) {
-			return tevent_req_post(req, ev);
-		}
-		tevent_req_set_callback(
-			subreq, cli_setfileinfo_ext_done2, req);
-		return req;
-	}
-
-	subreq = cli_setfileinfo_send(
-		state,
-		ev,
-		cli,
-		fnum,
-		SMB_FILE_BASIC_INFORMATION,
-		state->data,
-		sizeof(state->data));
+	subreq = cli_set_info_fnum_send(state,
+					ev,
+					cli,
+					fnum,
+					SMB2_0_INFO_FILE,
+					FSCC_FILE_BASIC_INFORMATION,
+					&state->in_data,
+					0); /* in_additional_info */
 	if (tevent_req_nomem(subreq, req)) {
 		return tevent_req_post(req, ev);
 	}
@@ -694,13 +676,7 @@ struct tevent_req *cli_setfileinfo_ext_send(
 
 static void cli_setfileinfo_ext_done(struct tevent_req *subreq)
 {
-	NTSTATUS status = cli_setfileinfo_recv(subreq);
-	tevent_req_simple_finish_ntstatus(subreq, status);
-}
-
-static void cli_setfileinfo_ext_done2(struct tevent_req *subreq)
-{
-	NTSTATUS status = cli_smb2_set_info_fnum_recv(subreq);
+	NTSTATUS status = cli_set_info_fnum_recv(subreq);
 	tevent_req_simple_finish_ntstatus(subreq, status);
 }
 
