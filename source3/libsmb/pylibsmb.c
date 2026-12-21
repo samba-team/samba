@@ -1760,6 +1760,118 @@ static PyObject *py_cli_qfileinfo(struct py_cli_state *self, PyObject *args)
 	return result;
 }
 
+static PyObject *py_cli_qfsinfo(struct py_cli_state *self, PyObject *args)
+{
+	TALLOC_CTX *frame = talloc_stackframe();
+	struct tevent_req *req = NULL;
+	int fnum, level;
+	DATA_BLOB rdata = {};
+	PyObject *result = NULL;
+	NTSTATUS status;
+	bool ok;
+
+	ok = PyArg_ParseTuple(args, "ii", &fnum, &level);
+	if (!ok) {
+		TALLOC_FREE(frame);
+		return NULL;
+	}
+
+	req = cli_smb2_query_info_fnum_send(frame,
+					    self->ev,
+					    self->cli,
+					    fnum,
+					    SMB2_0_INFO_FILESYSTEM,
+					    level,
+					    0xFFFF,
+					    NULL,
+					    0,
+					    0);
+	ok = py_tevent_req_wait_exc(self, req);
+	if (!ok) {
+		TALLOC_FREE(frame);
+		return NULL;
+	}
+	status = cli_smb2_query_info_fnum_recv(req, frame, &rdata);
+	TALLOC_FREE(req);
+
+	if (!NT_STATUS_IS_OK(status)) {
+		PyErr_SetNTSTATUS(status);
+		TALLOC_FREE(frame);
+		return NULL;
+	}
+
+	switch (level) {
+	case FSCC_FS_SIZE_INFORMATION: {
+		uint64_t total_units;
+		uint64_t avail_units;
+		uint32_t sectors_per_unit;
+		uint32_t bytes_per_sector;
+
+		if (rdata.length != 24) {
+			PyErr_SetNTSTATUS(NT_STATUS_INVALID_NETWORK_RESPONSE);
+			TALLOC_FREE(frame);
+			return NULL;
+		}
+
+		total_units = PULL_LE_U64(rdata.data, 0);
+		avail_units = PULL_LE_U64(rdata.data, 8);
+		sectors_per_unit = PULL_LE_U32(rdata.data, 16);
+		bytes_per_sector = PULL_LE_U32(rdata.data, 20);
+
+		result = Py_BuildValue("{s:K,s:K,s:I,s:I}",
+				       "total_allocation_units",
+				       (unsigned long long)total_units,
+				       "available_allocation_units",
+				       (unsigned long long)avail_units,
+				       "sectors_per_allocation_unit",
+				       (unsigned int)sectors_per_unit,
+				       "bytes_per_sector",
+				       (unsigned int)bytes_per_sector);
+		break;
+	}
+	case FSCC_FS_FULL_SIZE_INFORMATION: {
+		uint64_t total_units;
+		uint64_t caller_avail_units;
+		uint64_t actual_avail_units;
+		uint32_t sectors_per_unit;
+		uint32_t bytes_per_sector;
+
+		if (rdata.length != 32) {
+			PyErr_SetNTSTATUS(NT_STATUS_INVALID_NETWORK_RESPONSE);
+			TALLOC_FREE(frame);
+			return NULL;
+		}
+
+		total_units = PULL_LE_U64(rdata.data, 0);
+		caller_avail_units = PULL_LE_U64(rdata.data, 8);
+		actual_avail_units = PULL_LE_U64(rdata.data, 16);
+		sectors_per_unit = PULL_LE_U32(rdata.data, 24);
+		bytes_per_sector = PULL_LE_U32(rdata.data, 28);
+
+		result = Py_BuildValue("{s:K,s:K,s:K,s:I,s:I}",
+				       "total_allocation_units",
+				       (unsigned long long)total_units,
+				       "caller_available_allocation_units",
+				       (unsigned long long)caller_avail_units,
+				       "actual_available_allocation_units",
+				       (unsigned long long)actual_avail_units,
+				       "sectors_per_allocation_unit",
+				       (unsigned int)sectors_per_unit,
+				       "bytes_per_sector",
+				       (unsigned int)bytes_per_sector);
+		break;
+	}
+	default:
+		result = PyBytes_FromStringAndSize((char *)rdata.data,
+						   rdata.length);
+		break;
+	}
+
+	TALLOC_FREE(frame);
+
+	return result;
+}
+
 static PyObject *py_cli_sfileinfo(struct py_cli_state *self, PyObject *args)
 {
 	TALLOC_CTX *frame = talloc_stackframe();
@@ -3861,6 +3973,14 @@ static PyMethodDef py_cli_state_methods[] = {
 		"qfileinfo(fnum, level) -> blob",
 	},
 	{
+		"qfsinfo",
+		(PyCFunction)py_cli_qfsinfo,
+		METH_VARARGS,
+		"qfsinfo(fnum, level) -> blob\n\n"
+		"\t\tQuery file system information on an open handle "
+		"(SMB2 only)",
+	},
+	{
 		"sfileinfo",
 		(PyCFunction)py_cli_sfileinfo,
 		METH_VARARGS,
@@ -4179,6 +4299,8 @@ MODULE_INIT_FUNC(libsmb_samba_cwrapper)
 	ADD_FLAGS(FSCC_FILE_NETWORK_OPEN_INFORMATION);
 	ADD_FLAGS(FSCC_FILE_ATTRIBUTE_TAG_INFORMATION);
 	ADD_FLAGS(FSCC_FILE_TRACKING_INFORMATION);
+	ADD_FLAGS(FSCC_FS_SIZE_INFORMATION);
+	ADD_FLAGS(FSCC_FS_FULL_SIZE_INFORMATION);
 	ADD_FLAGS(FSCC_FILE_ID_BOTH_DIRECTORY_INFORMATION);
 	ADD_FLAGS(FSCC_FILE_ID_FULL_DIRECTORY_INFORMATION);
 	ADD_FLAGS(FSCC_FILE_VALID_DATA_LENGTH_INFORMATION);
