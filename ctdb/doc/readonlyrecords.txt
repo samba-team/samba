@@ -234,14 +234,24 @@ LMASTER. Just as we always do today.
 If this is the DMASTER for the record, we need to create a Read-Only delegation.
 This is done by
      lock record
-     increase the RSN by one for this record
-     set the HAVE_DELEGATIONS flag for the record
-     write the updated record to the TDB
-     create/update the tracking TDB nd add this new node to the set of delegations
-     send a modified copy of the record back to the requesting client.
-         modifications are that RSN is decremented by one, so delegated records are "older" than on the DMASTER,
-         it has HAVE_DELEGATIONS flag stripped off, and has HAVE_READONLY_LOCK added.
+     if HAVE_DELEGATIONS is not yet set (first delegation):
+         increase the RSN by three
+         set the HAVE_DELEGATIONS and MIGRATED_WITH_DATA flags
+         write the updated record to the TDB
+     create/update the tracking TDB and add this new node to the set of delegations
+     send a modified copy of the record back to the requesting node.
+         modifications are that RSN is decremented by two, so delegated records
+         are "older" than on the DMASTER, it has HAVE_DELEGATIONS flag stripped
+         off, and has HAVE_READONLY_LOCK added.
      unlock record
+
+See "RSNs during delegations" below for the RSN arithmetic.
+
+A read-only request from the DMASTER itself is not delegated. It reaches the
+DMASTER if the record migrated there while the request was being forwarded,
+or when the request is resent after a recovery. The DMASTER answers it with
+the record unchanged and does not add itself to the tracking record:
+otherwise the next revoke would overwrite the DMASTER's own record.
 
 Important to note is that this does not trigger a record migration.
 
@@ -254,9 +264,12 @@ proceeding. So,
 IF the record has HAVE_DELEGATIONS set, we start a revoke and defer processing
 of this PDU until the revoke has completed.
 
-The revoke calls out to all nodes that have delegations for this record and tells
-them to invalidate this record by clearing the HAVE_READONLY_LOCK from the record.
-Once all delegated nodes respond back, the revoke has completed.
+The revoke sends UPDATE_RECORD to all nodes that have delegations for this
+record. The record it sends has the read-only flags stripped off,
+MIGRATED_WITH_DATA set and the RSN of the DMASTER's record decremented by
+one. It replaces the read-only copy on these nodes.
+Once all delegated nodes respond back, the DMASTER sets REVOKE_COMPLETE and
+increments the RSN of its record by one, and the revoke has completed.
 
 Main daemon then re-processes the PDU.
 Main daemon deletes the corresponding record in the tracking database, clears the
@@ -268,6 +281,35 @@ check if we are already the DMASTER (in which case the ctdb_call would normally 
 be  no-op  (*B below))
 
 
+RSNs during delegations
+-----------------------
+Let r be the RSN of the record on the DMASTER before the first delegation.
+While delegations exist, there are three versions of the record, each with
+its own RSN:
+
+     r+1  the read-only copies on the delegated nodes
+     r+2  the copies a revoke writes to the delegated nodes
+     r+3  the record on the DMASTER
+
+ctdb_ltdb_store() does not increment the RSN of a record with read-only
+flags, so the DMASTER's record stays at r+3 until the revoke completes and
+increments it to r+4.
+
+This ordering is relied on in three places:
+
+- A node stores a read-only copy only if its RSN is higher than the one of
+  its current copy of the record, which is at most r.
+- A recovery keeps the copy with the highest RSN, which must be the
+  DMASTER's.
+- When the revoke finishes, it fails if the RSN of the DMASTER's record is
+  higher than the revoke copy's RSN plus one.
+
+These checks need the read-only copies above r and the DMASTER above the
+revoke copies. +3 is the smallest increment that also gives the read-only
+copies and the revoke copies distinct RSNs, so all three versions are
+strictly ordered.
+
+
 
 Recovery process changes
 ========================
@@ -276,7 +318,7 @@ databases.
 
 During delegations of Read-Only locks, this is done in such way that delegated records
 will have a RSN smaller than the DMASTER. This guarantees that read-only copies always
-have a RSN that is smaller than the DMASTER.
+have a RSN that is smaller than the DMASTER (see "RSNs during delegations" above).
 
 During recoveries we do not need to take any special action other than always picking
 the copy of the record that has the highest RSN, which is what we already do today.
