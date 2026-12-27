@@ -21,6 +21,8 @@
 #include "../librpc/gen_ndr/ndr_drsblobs.h"
 #include "../librpc/gen_ndr/ndr_lsa.h"
 #include "libcli/lsarpc/util_lsarpc.h"
+#include "librpc/rpc/dcerpc_lsa.h"
+#include "lib/crypto/gnutls_helpers.h"
 
 static NTSTATUS ai_array_2_trust_domain_info_buffer(TALLOC_CTX *mem_ctx,
 				uint32_t count,
@@ -353,6 +355,61 @@ NTSTATUS auth_info_2_auth_blob(TALLOC_CTX *mem_ctx,
 		if (!NT_STATUS_IS_OK(status)) {
 			return status;
 		}
+	}
+
+	return NT_STATUS_OK;
+}
+
+/**
+ * Decrypt the AES protected passwords of a trusted domain
+ *
+ * @param[in] mem_ctx		Talloc context for the result
+ * @param[in] session_key	The transport session key
+ * @param[in] auth_info		The encrypted passwords
+ * @param[out] auth_struct	The decrypted passwords
+ * @return Normal NTSTATUS return
+ */
+NTSTATUS get_trustdom_auth_blob_aes(
+	TALLOC_CTX *mem_ctx,
+	const DATA_BLOB *session_key,
+	const struct lsa_TrustDomainInfoAuthInfoInternalAES *auth_info,
+	struct trustDomainPasswords *auth_struct)
+{
+	DATA_BLOB salt = data_blob(auth_info->salt, sizeof(auth_info->salt));
+	DATA_BLOB auth_blob = data_blob(auth_info->cipher.data,
+					auth_info->cipher.size);
+	DATA_BLOB ciphertext = data_blob_null;
+	enum ndr_err_code ndr_err;
+	NTSTATUS status;
+
+	/*
+	 * The data blob starts with 512 bytes of random data and has two 32bit
+	 * size parameters.
+	 */
+	if (auth_blob.length < 520) {
+		return NT_STATUS_INVALID_PARAMETER;
+	}
+
+	status = samba_gnutls_aead_aes_256_cbc_hmac_sha512_decrypt(
+		mem_ctx,
+		&auth_blob,
+		session_key,
+		&lsa_aes256_enc_key_salt,
+		&lsa_aes256_mac_key_salt,
+		&salt,
+		auth_info->auth_data,
+		&ciphertext);
+	if (!NT_STATUS_IS_OK(status)) {
+		return status;
+	}
+
+	ndr_err = ndr_pull_struct_blob(&ciphertext,
+				       mem_ctx,
+				       auth_struct,
+				       (ndr_pull_flags_fn_t)
+					       ndr_pull_trustDomainPasswords);
+	if (!NDR_ERR_CODE_IS_SUCCESS(ndr_err)) {
+		return NT_STATUS_INVALID_PARAMETER;
 	}
 
 	return NT_STATUS_OK;

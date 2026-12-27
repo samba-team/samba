@@ -24,6 +24,8 @@
 struct lsa_TrustDomainInfoAuthInfo;
 struct lsa_TrustDomainInfoBuffer;
 struct trustAuthInOutBlob;
+struct lsa_TrustDomainInfoAuthInfoInternalAES;
+struct trustDomainPasswords;
 
 NTSTATUS auth_blob_2_auth_info(TALLOC_CTX *mem_ctx,
 			       DATA_BLOB incoming, DATA_BLOB outgoing,
@@ -36,5 +38,10 @@ NTSTATUS auth_info_2_trustauth_inout(TALLOC_CTX *mem_ctx,
 NTSTATUS auth_info_2_auth_blob(TALLOC_CTX *mem_ctx,
 			       struct lsa_TrustDomainInfoAuthInfo *auth_info,
 			       DATA_BLOB *incoming, DATA_BLOB *outgoing);
+NTSTATUS get_trustdom_auth_blob_aes(
+	TALLOC_CTX *mem_ctx,
+	const DATA_BLOB *session_key,
+	const struct lsa_TrustDomainInfoAuthInfoInternalAES *auth_info,
+	struct trustDomainPasswords *auth_struct);
 
 #endif /* _LIBCLI_AUTH_UTIL_LSARPC_H_ */
