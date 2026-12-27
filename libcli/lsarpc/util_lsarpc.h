@@ -43,5 +43,9 @@ NTSTATUS get_trustdom_auth_blob_aes(
 	const DATA_BLOB *session_key,
 	const struct lsa_TrustDomainInfoAuthInfoInternalAES *auth_info,
 	struct trustDomainPasswords *auth_struct);
+NTSTATUS get_trustdom_auth_blob(TALLOC_CTX *mem_ctx,
+				const DATA_BLOB *session_key,
+				DATA_BLOB *auth_blob,
+				struct trustDomainPasswords *auth_struct);
 
 #endif /* _LIBCLI_AUTH_UTIL_LSARPC_H_ */

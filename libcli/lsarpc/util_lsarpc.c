@@ -22,7 +22,10 @@
 #include "../librpc/gen_ndr/ndr_lsa.h"
 #include "libcli/lsarpc/util_lsarpc.h"
 #include "librpc/rpc/dcerpc_lsa.h"
+
 #include "lib/crypto/gnutls_helpers.h"
+#include <gnutls/gnutls.h>
+#include <gnutls/crypto.h>
 
 static NTSTATUS ai_array_2_trust_domain_info_buffer(TALLOC_CTX *mem_ctx,
 				uint32_t count,
@@ -405,6 +408,63 @@ NTSTATUS get_trustdom_auth_blob_aes(
 	}
 
 	ndr_err = ndr_pull_struct_blob(&ciphertext,
+				       mem_ctx,
+				       auth_struct,
+				       (ndr_pull_flags_fn_t)
+					       ndr_pull_trustDomainPasswords);
+	if (!NDR_ERR_CODE_IS_SUCCESS(ndr_err)) {
+		return NT_STATUS_INVALID_PARAMETER;
+	}
+
+	return NT_STATUS_OK;
+}
+
+/**
+ * Decrypt the RC4 protected passwords of a trusted domain
+ *
+ * The caller has to check whether weak crypto is allowed.
+ *
+ * @param[in] mem_ctx		Talloc context for the result
+ * @param[in] session_key	The session key, at most 16 bytes
+ * @param[in,out] auth_blob	The encrypted passwords, decrypted in place
+ * @param[out] auth_struct	The decrypted passwords
+ * @return Normal NTSTATUS return
+ */
+NTSTATUS get_trustdom_auth_blob(TALLOC_CTX *mem_ctx,
+				const DATA_BLOB *session_key,
+				DATA_BLOB *auth_blob,
+				struct trustDomainPasswords *auth_struct)
+{
+	enum ndr_err_code ndr_err;
+	gnutls_cipher_hd_t cipher_hnd = NULL;
+	gnutls_datum_t _session_key = {
+		.data = session_key->data,
+		.size = session_key->length,
+	};
+	int rc;
+
+	GNUTLS_FIPS140_SET_LAX_MODE();
+	rc = gnutls_cipher_init(&cipher_hnd,
+				GNUTLS_CIPHER_ARCFOUR_128,
+				&_session_key,
+				NULL);
+	if (rc < 0) {
+		GNUTLS_FIPS140_SET_STRICT_MODE();
+		return gnutls_error_to_ntstatus(
+			rc, NT_STATUS_CRYPTO_SYSTEM_INVALID);
+	}
+
+	rc = gnutls_cipher_decrypt(cipher_hnd,
+				   auth_blob->data,
+				   auth_blob->length);
+	gnutls_cipher_deinit(cipher_hnd);
+	GNUTLS_FIPS140_SET_STRICT_MODE();
+	if (rc < 0) {
+		return gnutls_error_to_ntstatus(
+			rc, NT_STATUS_CRYPTO_SYSTEM_INVALID);
+	}
+
+	ndr_err = ndr_pull_struct_blob(auth_blob,
 				       mem_ctx,
 				       auth_struct,
 				       (ndr_pull_flags_fn_t)

@@ -56,10 +56,6 @@
 #include "lib/param/loadparm.h"
 #include "source3/lib/substitute.h"
 
-#include "lib/crypto/gnutls_helpers.h"
-#include <gnutls/gnutls.h>
-#include <gnutls/crypto.h>
-
 #undef strcasecmp
 
 #undef DBGC_CLASS
@@ -1723,19 +1719,17 @@ NTSTATUS _lsa_OpenTrustedDomainByName(struct pipes_struct *p,
 					   r->out.trustdom_handle);
 }
 
-static NTSTATUS get_trustdom_auth_blob(struct pipes_struct *p,
-				       TALLOC_CTX *mem_ctx, DATA_BLOB *auth_blob,
-				       struct trustDomainPasswords *auth_struct)
+static NTSTATUS srv_get_trustdom_auth_blob(
+	struct pipes_struct *p,
+	TALLOC_CTX *mem_ctx,
+	DATA_BLOB *auth_blob,
+	struct trustDomainPasswords *auth_struct)
 {
 	struct dcesrv_call_state *dce_call = p->dce_call;
 	struct auth_session_info *session_info =
 		dcesrv_call_session_info(dce_call);
-	enum ndr_err_code ndr_err;
 	DATA_BLOB lsession_key;
-	gnutls_cipher_hd_t cipher_hnd = NULL;
-	gnutls_datum_t my_session_key;
 	NTSTATUS status;
-	int rc;
 	bool encrypted;
 
 	encrypted = dcerpc_is_transport_encrypted(session_info);
@@ -1750,43 +1744,10 @@ static NTSTATUS get_trustdom_auth_blob(struct pipes_struct *p,
 		return NT_STATUS_INVALID_PARAMETER;
 	}
 
-	my_session_key = (gnutls_datum_t) {
-		.data = lsession_key.data,
-		.size = lsession_key.length,
-	};
-
-	GNUTLS_FIPS140_SET_LAX_MODE();
-	rc = gnutls_cipher_init(&cipher_hnd,
-				GNUTLS_CIPHER_ARCFOUR_128,
-				&my_session_key,
-				NULL);
-	if (rc < 0) {
-		GNUTLS_FIPS140_SET_STRICT_MODE();
-		status = gnutls_error_to_ntstatus(rc, NT_STATUS_CRYPTO_SYSTEM_INVALID);
-		goto out;
-	}
-
-	rc = gnutls_cipher_decrypt(cipher_hnd,
-				   auth_blob->data,
-				   auth_blob->length);
-	gnutls_cipher_deinit(cipher_hnd);
-	GNUTLS_FIPS140_SET_STRICT_MODE();
-	if (rc < 0) {
-		status = gnutls_error_to_ntstatus(rc, NT_STATUS_CRYPTO_SYSTEM_INVALID);
-		goto out;
-	}
-
-	ndr_err = ndr_pull_struct_blob(auth_blob, mem_ctx,
-				       auth_struct,
-				       (ndr_pull_flags_fn_t)ndr_pull_trustDomainPasswords);
-	if (!NDR_ERR_CODE_IS_SUCCESS(ndr_err)) {
-		status = NT_STATUS_INVALID_PARAMETER;
-		goto out;
-	}
-
-	status = NT_STATUS_OK;
-out:
-	return status;
+	return get_trustdom_auth_blob(mem_ctx,
+				      &lsession_key,
+				      auth_blob,
+				      auth_struct);
 }
 
 static NTSTATUS get_trustauth_inout_blob(TALLOC_CTX *mem_ctx,
@@ -2050,10 +2011,10 @@ NTSTATUS _lsa_CreateTrustedDomainEx2(struct pipes_struct *p,
 	auth_blob = data_blob_const(r->in.auth_info_internal->auth_blob.data,
 				    r->in.auth_info_internal->auth_blob.size);
 
-	status = get_trustdom_auth_blob(p,
-					p->mem_ctx,
-					&auth_blob,
-					&auth_struct);
+	status = srv_get_trustdom_auth_blob(p,
+					    p->mem_ctx,
+					    &auth_blob,
+					    &auth_struct);
 	if (!NT_STATUS_IS_OK(status)) {
 		return NT_STATUS_UNSUCCESSFUL;
 	}
@@ -3930,8 +3891,10 @@ static NTSTATUS setInfoTrustedDomain_base(struct pipes_struct *p,
 		auth_blob = data_blob_const(auth_info_int->auth_blob.data,
 					    auth_info_int->auth_blob.size);
 
-		nt_status = get_trustdom_auth_blob(p, mem_ctx,
-						   &auth_blob, &auth_struct);
+		nt_status = srv_get_trustdom_auth_blob(p,
+						       mem_ctx,
+						       &auth_blob,
+						       &auth_struct);
 		if (!NT_STATUS_IS_OK(nt_status)) {
 			return nt_status;
 		}
