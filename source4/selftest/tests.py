@@ -1177,6 +1177,8 @@ planpythontestsuite("none", "samba.tests.samba_startup_fl_change")
 planpythontestsuite("none", "samba.tests.dsdb_lock")
 planpythontestsuite("ad_dc_default:local", "samba.tests.dcerpc.bare")
 planpythontestsuite("ad_dc_default:local", "samba.tests.dcerpc.lsa")
+for env in ["ad_dc", "nt4_dc"]:
+    planpythontestsuite(env, "samba.tests.dcerpc.lsa_trusts")
 planpythontestsuite("ad_dc_default:local", "samba.tests.dcerpc.unix")
 planpythontestsuite("ad_dc_ntvfs:local", "samba.tests.dcerpc.srvsvc")
 planpythontestsuite("ad_dc_default:local", "samba.tests.samba_tool.timecmd")
