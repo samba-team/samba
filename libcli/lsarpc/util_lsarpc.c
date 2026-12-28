@@ -443,6 +443,10 @@ NTSTATUS get_trustdom_auth_blob(TALLOC_CTX *mem_ctx,
 	};
 	int rc;
 
+	if (auth_blob->data == NULL) {
+		return NT_STATUS_INVALID_PARAMETER;
+	}
+
 	GNUTLS_FIPS140_SET_LAX_MODE();
 	rc = gnutls_cipher_init(&cipher_hnd,
 				GNUTLS_CIPHER_ARCFOUR_128,

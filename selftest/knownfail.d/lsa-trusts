@@ -1,2 +1,0 @@
-^samba.tests.dcerpc.lsa_trusts.samba.tests.dcerpc.lsa_trusts.TrustAuthBlobTests.test_create_ex2_null_blob\(ad_dc\)
-^samba.tests.dcerpc.lsa_trusts.samba.tests.dcerpc.lsa_trusts.TrustAuthBlobTests.test_create_ex2_null_blob\(nt4_dc\)
