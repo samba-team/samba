@@ -265,17 +265,12 @@ static NTSTATUS notifyd_have_id(struct messaging_context *msg_ctx,
 	return NT_STATUS_OK;
 }
 
-static bool notifyd_have_self(struct messaging_context *msg_ctx)
+static NTSTATUS notifyd_have_self(struct messaging_context *msg_ctx,
+				  bool *found)
 {
 	struct server_id self = messaging_server_id(msg_ctx);
-	NTSTATUS status;
-	bool found;
 
-	status = notifyd_have_id(msg_ctx, self, &found);
-	if (!NT_STATUS_IS_OK(status)) {
-		return false;
-	}
-	return found;
+	return notifyd_have_id(msg_ctx, self, found);
 }
 
 static bool test_notifyd_dbtest1(struct torture_context *tctx)
@@ -286,6 +281,7 @@ static bool test_notifyd_dbtest1(struct torture_context *tctx)
 	struct server_id_db *names = NULL;
 	struct server_id notifyd;
 	NTSTATUS status;
+	bool found = false;
 	bool ok;
 
 	/*
@@ -307,8 +303,9 @@ static bool test_notifyd_dbtest1(struct torture_context *tctx)
 		msg_ctx, ev, msg_ctx, notifyd, "/x", UINT32_MAX, UINT32_MAX);
 	torture_assert_not_null(tctx, req, "fcn_wait_send");
 
-	ok = notifyd_have_self(msg_ctx);
-	torture_assert(tctx, ok, "notifyd_have_self");
+	status = notifyd_have_self(msg_ctx, &found);
+	torture_assert_ntstatus_ok(tctx, status, "notifyd_have_self");
+	torture_assert(tctx, found, "instance registered");
 
 	ok = tevent_req_cancel(req);
 	torture_assert(tctx, ok, "tevent_req_cancel");
@@ -321,8 +318,9 @@ static bool test_notifyd_dbtest1(struct torture_context *tctx)
 		tctx, status, NT_STATUS_CANCELLED, "fcn_wait_recv");
 	TALLOC_FREE(req);
 
-	ok = notifyd_have_self(msg_ctx);
-	torture_assert(tctx, !ok, "tevent_req_poll");
+	status = notifyd_have_self(msg_ctx, &found);
+	torture_assert_ntstatus_ok(tctx, status, "notifyd_have_self");
+	torture_assert(tctx, !found, "instance removed");
 	TALLOC_FREE(msg_ctx);
 
 	return true;
