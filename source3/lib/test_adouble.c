@@ -363,6 +363,108 @@ static void parse_abouble_date2(void **state)
 	return;
 }
 
+static void buf_parse_adouble_date1(void **state)
+{
+	struct adouble_buf ad = {};
+	bool ok;
+
+	ok = adouble_buf_parse(ad_date1, sizeof(ad_date1), &ad);
+	assert_true(ok);
+
+	assert_null(ad.entries[ADEID_FILEDATESI].data);
+	assert_int_equal(ad.entries[ADEID_FILEDATESI].length, 0);
+
+	return;
+}
+
+static void buf_parse_adouble_basic(void **state)
+{
+	struct adouble_buf ad = {};
+	bool ok;
+
+	ok = adouble_buf_parse(ad_basic, sizeof(ad_basic), &ad);
+	assert_true(ok);
+
+	assert_ptr_equal(ad.entries[ADEID_FINDERI].data, ad_basic + 0x32);
+	assert_int_equal(ad.entries[ADEID_FINDERI].length, 0x20);
+
+	assert_ptr_equal(ad.entries[ADEID_RFORK].data, ad_basic + 0x52);
+	assert_int_equal(ad.entries[ADEID_RFORK].length, 0xffffff00);
+
+	return;
+}
+
+static void put_header(uint8_t *buf, uint16_t nentries)
+{
+	PUSH_BE_U32(buf, ADEDOFF_MAGIC, AD_MAGIC);
+	PUSH_BE_U32(buf, ADEDOFF_VERSION, AD_VERSION);
+	PUSH_BE_U16(buf, ADEDOFF_NENTRIES, nentries);
+}
+
+static void put_entry(uint8_t *buf,
+		      size_t idx,
+		      uint32_t eid,
+		      uint32_t off,
+		      uint32_t len)
+{
+	uint8_t *entry = buf + AD_HEADER_LEN + idx * AD_ENTRY_LEN;
+
+	PUSH_BE_U32(entry, 0, eid);
+	PUSH_BE_U32(entry, 4, off);
+	PUSH_BE_U32(entry, 8, len);
+}
+
+/*
+ * The ninth entry has index ADEID_FILEDATESI. It is empty and its
+ * offset is behind the buffer.
+ */
+static void buf_parse_adouble_empty_ninth(void **state)
+{
+	uint8_t buf[AD_HEADER_LEN + 9 * AD_ENTRY_LEN] = {};
+	struct adouble_buf ad = {};
+	size_t i;
+	bool ok;
+
+	put_header(buf, 9);
+	for (i = 0; i < 9; i++) {
+		put_entry(buf, i, ADEID_FINDERI, 0x10000000, 0);
+	}
+
+	ok = adouble_buf_parse(buf, sizeof(buf), &ad);
+	assert_true(ok);
+
+	assert_null(ad.entries[ADEID_FILEDATESI].data);
+	assert_int_equal(ad.entries[ADEID_FILEDATESI].length, 0);
+
+	return;
+}
+
+/*
+ * More entries than there are ids, all but the last one are empty.
+ */
+static void buf_parse_adouble_many_empty(void **state)
+{
+	const size_t off = AD_HEADER_LEN + (ADEID_MAX + 1) * AD_ENTRY_LEN;
+	uint8_t buf[AD_HEADER_LEN + (ADEID_MAX + 1) * AD_ENTRY_LEN + 4] = {};
+	struct adouble_buf ad = {};
+	size_t i;
+	bool ok;
+
+	put_header(buf, ADEID_MAX + 1);
+	for (i = 0; i < ADEID_MAX; i++) {
+		put_entry(buf, i, ADEID_FINDERI, 0, 0);
+	}
+	put_entry(buf, ADEID_MAX, ADEID_NAME, off, 4);
+
+	ok = adouble_buf_parse(buf, sizeof(buf), &ad);
+	assert_true(ok);
+
+	assert_ptr_equal(ad.entries[ADEID_NAME].data, buf + off);
+	assert_int_equal(ad.entries[ADEID_NAME].length, 4);
+
+	return;
+}
+
 int main(int argc, char *argv[])
 {
 	int rc;
@@ -374,6 +476,10 @@ int main(int argc, char *argv[])
 		cmocka_unit_test(parse_abouble_name),
 		cmocka_unit_test(parse_abouble_date1),
 		cmocka_unit_test(parse_abouble_date2),
+		cmocka_unit_test(buf_parse_adouble_date1),
+		cmocka_unit_test(buf_parse_adouble_basic),
+		cmocka_unit_test(buf_parse_adouble_empty_ninth),
+		cmocka_unit_test(buf_parse_adouble_many_empty),
 	};
 
 	if (argc == 2) {

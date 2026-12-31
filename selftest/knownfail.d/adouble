@@ -1,0 +1,3 @@
+^samba.unittests.adouble.buf_parse_adouble_basic\(none\)
+^samba.unittests.adouble.buf_parse_adouble_empty_ninth\(none\)
+^samba.unittests.adouble.buf_parse_adouble_many_empty\(none\)
