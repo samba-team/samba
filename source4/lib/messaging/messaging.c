@@ -36,6 +36,7 @@
 #include "lib/param/param.h"
 #include "lib/util/server_id_db.h"
 #include "lib/util/talloc_report_printf.h"
+#include "lib/util/util_file.h"
 #include "lib/messaging/messages_dgm.h"
 #include "lib/messaging/messages_dgm_ref.h"
 #include "../source3/lib/messages_util.h"
@@ -117,7 +118,10 @@ static void pool_message(struct imessaging_context *msg,
 		return;
 	}
 
-	f = fdopen(fds[0], "w");
+	/*
+	 * Our caller closes fds[0]
+	 */
+	f = fdopen_keepfd(fds[0], "w");
 	if (f == NULL) {
 		DBG_DEBUG("fopen failed: %s\n", strerror(errno));
 		return;
